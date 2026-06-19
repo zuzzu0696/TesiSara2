@@ -1,0 +1,139 @@
+\chapter{Discussione}
+Il presente lavoro di tesi offre un contributo per l'implementazione di un protocollo che permetta, in primo luogo,
+il reperimento dei flussi informativi dall'infrastruttura informatica sanitaria e successivamente, l'elaborazione dei dati e la creazione di metriche improntate alla creazione di report sull'utilizzo e sulla produttività dei macchinari di diagnostica.
+I risultati ottenuti dimostrano come il processo di gestione del dato permetta la manipolazione di flussi informativi eterogenei (Modelli A, B e C) e il superamento della scarsa standardizzazione del dato. L'analisi offre dunque una stima sufficientemente robusta dell'indice di saturazione delle grandi apparecchiature diagnostiche (TC, RM, MG) e della loro produzione.
+
+Rispetto alla Letteratura, questo contributo è paragonabile alle soluzioni descritte nel Capitolo \ref{chap:let}, in particolar modo nell'utilizzo dei dati provenienti dal RIS/PACS. Tuttavia, per la costruzione delle metriche di utilizzo, il protocollo propone scelte differenti. Lo scopo si incentra sulla creazione di una reportistica mensile che dia una visione globale di come i macchinari vengono sfruttati in un ottica di massima prestazione. Le soluzioni in letteratura hanno  un approccio maggiormente basato sulla singolarità del macchinario (scandendo ogni momento del loro utilizzo) e non forniscono una visione globale sul rendimento di più strutture sanitarie indipendenti. 
+
+\newpage
+\section{Criticità e Scelte implementative}
+
+Un elemento critico affrontato nello studio riguarda la qualità intrinseca dei dati acquisiti dal PACS e dal VNA. 
+
+La principale fonte di problemi all'interno dell'analisi è l'inclusione di record con valori mancanti all'interno dei campi. Questo fenomeno si espande trasversalmente per tutto il periodo analizzato, per ogni struttura sanitaria e per ogni modalità diagnostica.
+La diminuzione informativa rende complesso strutturare l'analisi in modo rigoroso e fare considerazioni generalizzabili. Quando campi DICOM chiave come \textit{pacs}, \textit{StudyDate} o \textit{modality} sono assenti, l'inclusione dei record risulta impossibile. 
+Se invece accade per campi secondari come \textit{dicom manufacturer} o \textit{AeTitle}, viene rimossa la possibilità di capire che macchinario ha eseguito lo studio. Questo problema ha escluso dall'analisi l'opzione di aumentare la granularità del processo rispetto alle proposte in Letteratura. 
+La figura \ref{fig:dicomman} evidenzia l'entità della problematica dei dati mancanti per questo specifico campo, confermando come tale vincolo abbia condizionato e guidato le scelte implementative dell'intero lavoro.
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.35\linewidth]{template tesi/LaTeX/en/Figure/dicomman.png}
+\end{center}
+\caption{Percentuale di studi con DicomManufacturer valorizzato.}
+\label{fig:dicomman}
+\end{figure}
+
+Un altra problematica all'interno del dataset è la presenza di record duplicati che, in assenza di segnalazioni da parte dei fornitori, non è possibile escludere in modo automatico. 
+Sebbene il tag \textit{StudyInstanceUID} debba per definizione identificare in modo univoco ogni singolo studio, l'analisi ha evidenziato la presenza di duplicati di questo stesso campo, come illustrato in Figura \ref{fig:studyinst}.
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.35\linewidth]{template tesi/LaTeX/en/Figure/studyinst.png}
+\end{center}
+\caption{Percentuale di studi con StudyInstanceUID duplicato.}
+\label{fig:studyinst}
+\end{figure}
+
+All'inizio del progetto, la presenza di StudyInstanceUID duplicati non era stata integrata nei criteri di analisi.
+Nonostante il problema sia ora noto, per mantenere la coerenza con i dati risionati nel passato è stata fatta la scelta di continuare a includere i record duplicati, pur riconoscendo che l'approccio presenti un limite tecnico in termini di rigore del dato.
+
+Questa scelta è motivata anche dalla complessità del fenomeno. Oltre ad esserci uno 0,92\% di duplicati tracciabili, tramite la chiave \textit{StudyInstanceUID}, si aggiungono casi in cui, a fronte di valori differenti in campi quali \textit{Issuer} o \textit{pacs}, più record appaiono riconducibili al medesimo studio. In queste circostanze può infatti accadere che l'identificativo del paziente, la descrizione dell'esame, la data, l'ora e il macchinario coincidano perfettamente e si lasci intendere che l'esame sia frutto di un importazione.
+
+La mancanza di una segnalazione chiara sulla presenza di studi importati da sedi esterne ampia dunque il problema.
+L'assenza di uno standard condiviso per la tracciabilità degli esami importati rende compessa la loro gestione. In uno scenario differente, in cui si analizza una struttura sanitaria internamente e si hanno chiari riferimenti ai nomi delle macchine, si potrebbe mappare ogni studio combinando il nome del macchinario al suo reparto e alla sua struttura ospitante. Tuttavia, come già segnalato, i campi \textit{Dicom Manufacturer}, \textit{AeTitle} o \textit{AeClient} non presentano un livello di affidabilità e completezza sufficiente a garantire un'analisi puntuale caso per caso.
+
+Di conseguenza, l'unica strategia applicabile è stata l'introduzione di un filtro che impedisce di includere i record in cui è espressamante scritta la dicitura "import" nel campo \textit{StudyDescription}. In tutti gli altri casi, gli import vengono gestiti come se fossero studi prodotti dalla struttura ricevente. 
+
+Dall'osservaazione dei record è stata rilevata la presenza della sigla "DIT" nei campi \textit{Patient\_ID} o \textit{AccessionNumber}. Questa sigla potrebbe riferirsi a "Data Import Tool" implicando l'origine esterna dello studio. Senza però segnalazioni da parte delle strutture che la adoperano, non è possibile escludere questo dato. 
+Prendendo in considerazione le sole diciture "Import", la quota di dati importati e rimossi si attesta allo 0,2\%, con l'ipotetica estensione del filtro anche ai campi contenenti la stringa "DIT" comporterebbe invece l'esclusione dello 0,49\% 
+del dataset.
+
+Da un'ulteriore ispezione dei dati, emerge che la generazione dei duplicati possa essere riconducibile in parte alla presenza degli Structured Report (SR). Tali documenti di testo, contenenti misurazioni, dosi di radiazione o bozze di referto generate automaticamente dal macchinario o da una workstation di refertazione \cite{dicompart03}, rischiano talvolta di essere interpretati erroneamente dal software dei macchinari diagnostici come un nuovo studio durante l'atto del loro inserimento nel sistema.
+
+Un'altra problematica sorta nell'analisi riguarda la gestione corretta degli incontri multi-esame, che, come affrontato da \ref{subsec:niffler}, riguarda un punto critico anche nell'analisi in studio. Il rischio di produrre stime distorte sull'utilizzo delle apparecchiature diagnostiche aumenta senza la previa adozione di una logica di raggruppamento appropriata. 
+
+La percentuale delle modalità effettivamente coinvolte nello studio è mostrata in Figura \ref{fig:modstudy} e riguarda, come detto, la Tomografia Computerizzata, la Risonanza Magnetica e la Mammografia:
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.35\linewidth]{template tesi/LaTeX/en/Figure/modstudy.png}
+\end{center}
+\caption{Percentuale di studi nelle modalità in analisi (CT, MRI, MG).}
+\label{fig:modstudy}
+\end{figure}
+
+Per ogni categoria diagnostica, vengono esclusi i dati degli studi con multi-modalità eseguiti tramite l'ausilio di apparecchiature multiple (ad es. [TC, US] o [RM, TC]).
+Come prova della robustezza dell'analisi, a seguito dell'esclusione di queste informazioni, sono stati generati i seguenti grafici, come mostrato in Figura \ref{fig:gruppo1}:
+
+\begin{figure}[H]
+    % Prima immagine
+    \begin{subfigure}[b]{0.3\textwidth}
+      \centering
+        \includegraphics[width=\textwidth]{template tesi/LaTeX/en/Figure/mri.png}
+        
+        \label{fig:submri}
+    \end{subfigure}
+    \hfill % Crea uno spazio elastico orizzontale per separare le due immagini
+    % Seconda immagine
+    \begin{subfigure}[b]{0.3\textwidth}
+      \centering
+        \includegraphics[width=\textwidth]{template tesi/LaTeX/en/Figure/mammo.png} % Sostituisci con il tuo file
+        
+        \label{fig:subct}
+    \end{subfigure}
+        \hfill % Crea uno spazio elastico orizzontale per separare le due immagini
+     %  terza immagine
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{template tesi/LaTeX/en/Figure/ct.png} % Sostituisci con il tuo file
+        
+        \label{fig:submg}
+    \end{subfigure}
+% Didascalia e label generali di tutta la figura
+    \caption{Percentuale degli studi inclusi ed esclusi per modalità diagnostica.}
+    \label{fig:gruppo1}
+\end{figure}
+
+
+Dai dati in figura si rileva che, per gli studi relativi alla Risonanza Magnetica e alla Mammografia, questa soluzione non comporta un'importante perdita di dati. Al contrario, per la Tomografia Computerizzata, questo approccio risulta più critico in quanto la percentuale di dati scartati ammonta al 7,64\%.
+L'impatto maggiore in quest'ultima categoria è riconducibile alla presenza della multi-modalità [PET, TC]. Tale contributo è stato necessariamente escluso, in quanto, per la natura stessa del processo di acquisizione, i moderni sistemi di Tomografia a Emissione di Positroni sono apparecchiature ibride (PET/TC) in grado di eseguire sequenzialmente entrambi gli esami durante la medesima sessione. Al momento, non possedendo informazioni dettagliate sulle prestazioni (Serie), la distinzione non è attuabile. 
+
+Un ulteriore elemento di cui tenere conto riguarda l'inclusione di immagini di post-processing nel calcolo del numero di studi eseguiti. Questa situazione si verifica qualora il sistema PACS, durante il salvataggio delle ricostruzioni o delle elaborazioni successive, interpreti tale inserimento come un nuovo studio indipendente da inviare. Poiché non si dispone di strumenti idonei a tracciare ed identificare questa specifica evenienza, non è al momento possibile stimare l'eventuale impatto di tale errore di sovrastima sulla presente analisi.
+
+Un problema di ordine temporale riguarda le code di trasmissione dei dati, che possono 
+protrarsi per settimane o mesi. Un dataset pulito e completo per ciascun periodo 
+di riferimento è difficilmente garantibile qualora i dati arrivino successivamente 
+alla chiusura del periodo di analisi. Questo forse è l'aspetto meno gestibile da parte del protocollo ed è problematico anche nelle analisi discusse da \ref{subsec:niffler}.
+
+Sotto il profilo tecnologico, l'uso di applicativi standard quali Excel, Power BI o PowerPoint presenta vincoli strutturali significativi se confrontato con le potenzialità di altri linguaggi, specialmente in termini di automazione, gestione di grandi moli di dati e personalizzazione dell'analisi.
+Un difetto nell'uso di Excel, in particolare, è la sua tendenza a formattare autonomamente alcuni tipi di dati, introducendo errori difficili da individuare su grandi volumi di dati.
+Lo sviluppo delle quattro macro ha consentito di accelerare le fasi di acquisizione, normalizzazione e produzione delle classifiche finali, aumentando il grado di automazione del processo; tuttavia, il flusso di lavoro complessivo 
+rimane parzialmente manuale, un esempio è la creazione delle presentazioni periodiche, che pur costituendo una versione strutturata del Cruscotto, risultano ridondanti nella loro produzione. 
+Sarebbe dunque auspicabile disporre di un sistema in cui sia sufficiente aggiornare i dati, anziché ricostruire l'intera reportistica partendo dalle immagini del Cruscotto. Questa ridondanza, unita ai record con campi ripetuti presenti nel database, come nel caso di \textit{StudyDate} e \textit{StudyDate\_1}, comporta un impatto negativo sulle prestazioni computazionali e 
+sull'utilizzo della memoria. Inoltre, il numero di file che richiedono l'aggiornamento per il corretto funzionamento della piattaforma è spesso soggetto a errori manuali e richiede un dispendio di tempo eccessivo rispetto all'utilità del task.
+
+
+\section{Implicazioni per la gestione delle liste d'attesa}
+Il risultato delle analisi richiede una lettura contestualizzata perchè sono numerosi i fattori indipendenti dalle reali prestazioni dei macchinari.
+Tra i principali elementi da considerare:
+\begin{itemize}[label=-]
+    \item Il numero dei giorni lavorativi varia da un mese all'altro a causa delle festività e dei fine settimana. Mesi con meno giorni lavorativi appariranno meno produttivi nonostante le prestazioni giornaliere potrebbero essere le stesse degli altri mesi.
+    \item Come descritto nella sezione \ref{sec:settimane}, la diminuzione del picco di esami impatta direttamente la distribuzione percentuale degli esami, rischiando di far apparire un periodo che è meno produttivo meglio distribuito.
+    \item L'assenza di comunicazioni riguardo a fermi dei macchinari, anche se di breve durata, può impattare negativamente l'andamento della produzione. Nella procedura proposta i fermi macchina vengono considerati solo se impattano gli studi per almeno quindici giorni.
+    \item Il ritardo nella ricezione dei dati oltre la data di estrazione, implica una perdita di informazioni.
+    \item L'acquisizione di studi importati rischia di sovrastimare le perfomance e distorcere le stime.
+    \item L'organizzazione di programmi di screening può concentrare il numero di studi in determinati periodi influenzando la distribuzione degli esami.
+    \item Il divario tra la velocità di acquisizione o il livello di automazione tra apparecchiature di generazioni diverse influenza il numero di prestazioni eseguibili nella stessa unità di tempo. 
+    
+\end{itemize}
+
+Infine, è opportuno rilevare che, poiché i risultati dell'analisi influenzano direttamente 
+la percezione della produttività delle strutture sanitarie, la comunicazione di dati non 
+sufficientemente verificati potrebbe penalizzare ingiustamente la reputazione di un istituto 
+o determinare un'allocazione errata delle risorse, a discapito di strutture che ne avrebbero 
+effettivo bisogno. Questa problematica mina direttamente lo scopo primario dell'analisi, risulta quindi opportuno trovare soluzioni mirate alla corretta gestione dei dati.
+
+In futuro, l’analisi potrebbe estendersi ad altre modalità diagnostiche, come la Mineralometria Ossea Computerizzata (MOC), la Tomografia ad Emissione di Positroni (PET) o l'Angiografia e, se la struttura dei dati lo consentirà, includere anche Radiografie ed Ecografie.
+
+Tuttavia, l'ampliamento del raggio d'azione non rappresenta lo sviluppo futuro più cruciale. La massima priorità dovrebbe essere assegnata al perfezionamento delle procedure di acquisizione e normalizzazione del dato. Estendere l'analisi a un numero maggiore di macchinari o introdurre un monitoraggio granulare sull'utilizzo di ogni singolo scanner risulterebbe infatti inefficiente se i dati alla fonte continuassero a essere distorti dal rumore.
+
+Fortunatamente, queste anomalie interessano ad oggi solo una piccola percentuale dei dati. Ciononostante, l'evoluzione tecnologica e la conseguente diffusione di macchinari multifunzione rischiano di aumentare la quota di dati da escludere. Inoltre, l'adozione di piattaforme di networking per lo scambio di referti tra medici potrebbe amplificare il problema delle importazioni che, se non gestito correttamente, diventerà sempre più critico.

@@ -1,0 +1,130 @@
+\documentclass[12pt,titlepage,a4paper]{report}
+
+% ==========================================
+% PACCHETTI FONDAMENTALI E LINGUA
+% ==========================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\linespread{1.5}
+
+% ==========================================
+% COLORI, GRAFICA E LAYOUT PARAGRAFI
+% ==========================================
+\usepackage[justification=centering]{caption}
+\usepackage{amsmath}
+\usepackage{graphicx} % Caricato una sola volta
+\usepackage{named}
+\usepackage{dirtytalk}
+\usepackage{xcolor} % Necessario per gestire i colori personalizzati
+\usepackage{float}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{longtable}
+\usepackage{subcaption} % Necessario per affiancarle correttamente
+\usepackage{comment}
+\usepackage{multicol}
+% Definizioni Colori Professionali
+\definecolor{darkblue}{RGB}{12, 35, 64}
+\definecolor{linkcolor}{RGB}{0, 90, 156}
+\definecolor{codebg}{RGB}{245, 247, 250}
+\definecolor{codegray}{RGB}{110, 110, 110}
+\definecolor{codegreen}{RGB}{0, 120, 0}
+\definecolor{codeblue}{RGB}{0, 0, 180}
+\definecolor{codered}{RGB}{150, 0, 0}
+
+% Configurazione Titoli
+\titleformat{\chapter}{\normalfont\Huge\bfseries\color{darkblue}}{\thechapter.}{15pt}{\Huge}
+\titleformat{\section}{\normalfont\Large\bfseries\color{darkblue}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{darkblue}}{\thesubsection}{1em}{}
+
+% ==========================================
+% GESTIONE CODICE E SCRIPT (listings)
+% ==========================================
+\usepackage{listings}
+\lstset{
+    backgroundcolor=\color{codebg},
+    basicstyle=\scriptsize\ttfamily,
+    breaklines=true,
+    breakatwhitespace=false,
+    captionpos=b,
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{codeblue}\bfseries,
+    stringstyle=\color{codered},
+    numberstyle=\tiny\color{codegray},
+    numbers=left,
+    stepnumber=1,
+    showstringspaces=false,
+    tabsize=4,
+    frame=single,
+    rulecolor=\color{lightgray},
+    xleftmargin=12pt,
+    xrightmargin=5pt
+}
+
+% ==========================================
+% HYPERREF (da caricare per ultimo)
+% ==========================================
+
+\usepackage[colorlinks=true, linkcolor=linkcolor, filecolor=linkcolor, urlcolor=linkcolor, bookmarks=true]{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=black
+}
+% ==========================================
+% INIZIO DOCUMENTO
+% ==========================================
+\begin{document}
+
+% Frontespizio
+\input{pagtitle_LM_en}
+\clearpage
+
+\input{thanks}
+\clearpage
+
+\input{Abstact}
+\clearpage
+
+\input{Sommario}
+\clearpage
+
+% Indici
+\begingroup
+\renewcommand{\baselinestretch}{1.1} % Interlinea leggermente più stretta solo per gli indici
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+\endgroup
+
+% Capitoli del documento
+\input{cap1}
+\clearpage
+\input{cap2}
+\clearpage
+\input{cap3}
+\clearpage
+\input{cap4} 
+\clearpage
+\input{cap5} 
+\clearpage
+\input{cap6}
+\clearpage
+
+% Bibliografia
+\addcontentsline{toc}{chapter}{Bibliografia}
+\nocite{*}
+\bibliographystyle{namedn}
+\bibliography{biblio}
+
+\end{document}

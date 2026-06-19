@@ -1,0 +1,207 @@
+\chapter{Introduzione e Stato dell'arte} 
+\label{chap:intro}
+
+\section{Il contesto della sanità digitale}
+
+La sanità moderna sta evolvendo il suo approccio tradizionalmente medico-centrico, in cui il paziente era spesso escluso dalla gestione diretta dei propri dati personali, verso una visione orientata alla centralità del paziente. La digitalizzazione ha permesso e accelerato questo percorso: dalla fase di prenotazione delle prestazioni fino alla refertazione, il dato cerca di essere sempre più condiviso all'interno del team medico e accessibile al cittadino stesso.
+I flussi informativi non sono più costituiti esclusivamente da parametri clinici e genetici, il dato stesso si sta evolvendo insieme al sistema sanitario, accumulando immagini, report, file audio, video e metadati.
+Di conseguenza, il volume delle informazioni acquisite, elaborate e condivise in rete ha richiesto la creazione di una complessa infrastruttura informatica, in grado di gestire ogni aspetto di questo percorso e di contenere l’esponenziale crescita del volume di informazioni. Tra le fonti che generano la maggior parte dei dati vi sono le apparecchiature per la diagnostica per immagini. 
+
+Come descritto da \cite{inbook}, questa tipologia di informazioni rientra pienamente nel paradigma dei Big Data e può essere caratterizzata da quattro dimensioni fondamentali:
+
+\begin{itemize}
+    \item \textbf{Volume:} La digitalizzazione della diagnostica per immagini genera dataset massivi. Le moderne apparecchiature producono quotidianamente milioni di immagini e relativi metadati, richiedendo infrastrutture di archiviazione centralizzate capaci di gestirne la persistenza a lungo termine.
+    \item \textbf{Varietà:} I dati sanitari si presentano in forme altamente eterogenee, sia strutturate che non strutturate. All'interno del medesimo studio diagnostico possono coesistere file di testo, referti in formato PDF e, soprattutto, immagini mediche e metadati standardizzati DICOM.
+    \item \textbf{Velocità:} I flussi informativi sanitari si muovono in tempo reale. Comprendere la velocità con cui questi dati sono trasmessi, instradati e ricevuti dai sistemi informativi consente di ottimizzare i tempi di elaborazione e la disponibilità del dato stesso per le attività cliniche.
+    \item \textbf{Veridicità:} Questa dimensione riguarda l’accuratezza, la qualità e la consistenza del dato. Garantire la veridicità in questo contesto significa implementare pipeline di pulizia capaci di eliminare il "rumore", i record duplicati o i campi mal compilati dai vendor, assicurando che l’indicatore gestionale finale rispecchi fedelmente la reale realtà operativa dei macchinari.
+\end{itemize}
+
+Questo flusso di informazioni può essere trasformato in un importante strumento a favore della ricerca clinica e dell'ottimizzazione delle risorse del sistema sanitario. 
+
+Su questo secondo filone verte l'analisi proposta in questo lavoro di tesi: dimostrare come il riutilizzo e l'elaborazione dei metadati provenienti dai dispositivi di imaging diagnostico possano diventare la chiave per monitorare l'efficienza dei macchinari, mapparne la saturazione e offrire soluzioni concrete per il contenimento delle liste d'attesa.
+
+\section{Il problema delle liste d'attesa in diagnostica per immagini}
+
+Le liste di attesa per le prestazioni di diagnostica sono uno dei parametri che influenzano negativamente la soddisfazione dei pazienti, le prestazioni e l'utilizzo delle risorse delle strutture che li forniscono \cite{Morales}.
+
+Risalire alle ragioni esatte per cui questo fenomeno avviene non è semplice poiché soggetto a molti fattori.
+In letteratura, le ragioni di questo fenomeno sono spesso attribuite a:
+\begin{itemize}
+    \item Inappropriatezza clinica: può accadere che un medico prescriva esami non necessari a un paziente, questo fenomeno è in Italia incrementato dal fenomeno della \textit{Medicina Difensiva}. Ovvero, i medici richiedono l'esecuzione di più esami del necessario per essere protetti da eventuali azioni legali contro di loro da parte dei pazienti che hanno in cura \cite{csgp2014medicina}.
+    \item Saturazione delle macchine: i macchinari potrebbero non essere usati al massimo delle loro potenzialità a causa di tempi morti, problemi organizzativi o ritardi nella preparazione del paziente.
+    \item Mancanza di personale: la riduzione del numero di ore giornaliere di attivazione degli scanner può essere ricondota anche alla diminuzione del personale che le può operare \cite{persone}.
+    \item Gestione della priorità: il sistema delle classi di priorità previsto in Italia dal "Piano Nazionale Governi Liste di Attesa" (PNGLA) \cite{pngla}, introduce una complessità notevole nella gestione della calendarizzazione degli appuntamenti. Questo intervento può diventare inefficiente quando avvengono spesso cancellazioni e spostamenti di orario.\cite{niu}
+
+\end{itemize}
+
+Comprendere dove si collochino le principali inefficienze risulta estremamente complesso in assenza di una visione d'insieme strutturata e oggettiva. L'analisi proposta cerca di mappare l'indice di saturazione dei macchinari di diagnostica in modo da offrire un report per la pianificazione di interventi mirati a questa problematica specifica.
+
+\newpage
+
+\section{Stato dell'arte}
+La letteratura scientifica e brevettuale nel contesto della raccolta dei dati da apparecchiature di imaging diagnostico si basa su due approcci principali. 
+Il primo è un approccio basato sul software proprietario dei fornitori delle apparecchaiture e del sistema informatico radiologico/ospedaliero. Il secondo propone invece un approccio basato sull'uso di sensori appositi per identificare dell'utilizzo dei macchinari.
+La scelta su quale adottare è influenzata sia dal livello richiesto di integrazione con l'infrastruttura ospedaliera esistente, richiedendo compromessi in termini di accuratezza, sia dalla complessità implementativa e dalla conformità con le norme di privacy.
+
+Il confronto sistematico di questi approcci consente di collocare il contributo proposto all'interno della letteratura scientifica e di motivarne le scelte tecnologiche in relazione alle alternative disponibili.
+Tutti gli approcci analizzati condividono la medesima sfida, ovvero come ricavare, ricevere ed elaborare in modo affidabile i dati prodotti dalle apparecchiature di imaging distribuite nell'infrastruttura ospedaliera, sfruttando i metadati prodotti direttamente o indirettamente dalle apparecchiature durante il normale svolgimento delle procedure cliniche. Le sottosezioni seguenti analizzano nel dettaglio ciascuna delle principali linee di soluzione identificate in Letteratura.
+
+
+
+\subsection{Brevetto US~2017/0323054~A1}
+\label{sec:brevetto}
+Il brevetto statunitense US~2017/0323054~A1 (\textit{Analyzing Efficiency by Extracting Granular Timing Information}), intestato a Koninklijke Philips N.V.~\cite{2017patent}, descrive un sistema che integra il flusso di dati in formato \textit{Digital Imaging and Communications in Medicine} (DICOM) proveniente dalle apparecchiature diagnostiche, con il flusso HL7 prodotto dal Radiology Information System (RIS) per analizzare, monitorare e ottimizzare l'efficienza operativa all'interno di una sala diagnostica radiologica.
+Tale ingrazione è finalizzata a scomporre l'intera visita diagnostica in cinque intervalli temporali:
+\begin{itemize}[label=-]
+    \item \textit{Preparation Time Interval}: dall'ingresso del paziente in sala alla prima acquisizione.
+    \item \textit{Performance Time Interval}: dalla prima all'ultima acquisizione.
+    \item \textit{Verification Time Interval}: dall'ultima acquisizione all'uscita del paziente.
+    \item \textit{Contrast Time Interval}: l'intervallo tra acquisizioni pre- e post-contrasto.
+    \item \textit{Reconstruction Time Interval}: dedicato alle ricostruzioni computazionali.
+\end{itemize}
+
+Questa scomposizione è ottenuta estraendo i timestamp DICOM, relativi alle acquisizioni e alle ricostruzioni, e i timestamp clinici HL7, relativi alla logistica ospedaliera, tramite l'elemento in comune \texttt{Study Instance UID} (0020,000D). Il sistema genera una mappa sull'utilizzo di ciascuna apparecchiatura nel tempo e produce metriche per l'ottimizzazione della schedulazione dei pazienti e il confronto delle performance. 
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=1\linewidth]{template tesi/LaTeX/en/Figure/brevetto.png}
+\end{center}
+\caption{}
+\label{fig:brev}
+\end{figure}
+
+È importante evidenziare come il focus di questo studio sia diretto al miglioramento del flusso di lavoro della sala diagnostica nel suo complesso, piuttosto che al monitoraggio del solo macchinario in sé.
+
+
+\subsection{Open source Niffler}
+\label{subsec:niffler}
+% -----------------------------------------------------------
+
+Il progetto Niffler, sviluppato da Kathiravelu, Sharma e Sharma~\cite{kathiravelu2021} presso il Dipartimento di Informatica Biomedica e il Dipartimento di Radiologia e Scienze dell'Imaging dell'Emory University di Atlanta, e rilasciato pubblicamente con licenza \textit{open-source} su GitHub~\cite{niffler_gitbub}, rappresenta il riferimento metodologico più vicino all'approccio adottato.
+
+Lo scopo del progetto è utilizzare i metadati generati dalle grandi apparecchiature di imaging diagnostico, come la Tomografia Computerizzata (TC) o la Risonanza Magnetica (RM), per determinare il tempo di utilizzo effettivo dei macchinari. Sfruttando i metadati conformi allo standard DICOM, l'analisi si propone di superare i limiti riscontrati negli studi precedenti, nei quali non venivano identificati correttamente gli esami con modalità diagnostiche multiple e si riscontravano difficoltà nell'aggregare con precisione le prestazioni afferenti allo stesso paziente. Inoltre, l'approccio mira a superare la dipendenza dai dati del RIS; i timestamp inseriti manualmente dagli operatori sanitari per definire l'inizio e la fine amministrativa di ciascuna procedura sono infatti intrinsecamente soggetti a errori e imprecisioni dovuti alla natura manuale della registrazione~\cite{kathiravelu2021}.
+
+
+\subsubsection{Architettura Niffler}
+Il framework è progettato per ricevere quotidianamente un flusso di dati DICOM inviati dal \textit{Picture Archiving and Communication System} (PACS) da una rete sanitaria. I metadati DICOM vengono estratti per calcolare le metriche di utilizzo degli scanner, senza richiedere modifiche agli apparecchi o ai sistemi pre-esistenti. 
+L’architettura del framework si articola in quattro componenti principali:
+
+\begin{itemize}
+    \item \textbf{DICOM Receiver:} basato sul protocollo DIMSE, che riceve il flusso di transazioni \texttt{C-STORE} direttamente dal PACS.
+    \item \textbf{Metadata Extractor:} che elabora i file DICOM ricevuti ed estrae un sottoinsieme specifico di tag.
+    \item \textbf{Metadata Store:} implementato tramite il database NoSQL MongoDB.
+    \item \textbf{Metadata Processor:} deputato all'esecuzione delle pipeline di analisi sui dati archiviati.
+\end{itemize} 
+
+I tag, ovvero i campi che contengono le informazioni necessarie all'analisi sono:
+\begin{multicols}{3}
+\begin{itemize}[label=-]
+    \item Patient ID
+    \item StudyInstanceUID
+    \item StudyDate
+    \item StudyTime
+    \item SOPInstanceUID
+    \item AcquisitionDate
+    \item AcquisitionTime
+    \item ImageType
+    \item Manufacturer
+    \item ManufacturerModelName
+    \item Modality
+    \item ScanOptions
+    \item StationName
+    \item SeriesNumber
+    \item SeriesDescription
+    \item DeviceSerialNumber
+    \item SliceThickness
+    \item ReceptionTime
+    \item EchoTime
+    \item FlipAngle
+\end{itemize}
+\end{multicols}
+
+Il flusso di lavoro prevede l’implementazione sequenziale di due algoritmi principali. 
+
+Il primo algoritmo è finalizzato alla creazione della \textit{MetaMap}. Utilizzando una chiave composta dai tag \textit{DeviceSerialNumber}, \textit{StudyInstanceUID}, \textit{PatientID}, \textit{StudyDate}, \textit{SeriesDescription} e \textit{Modality}, il sistema inferisce quattro variabili derivate: $Series\_S$, $SStartTime$, $SEndTime$ e $SDuration$. 
+
+Il campo $Series\_S$ rappresenta il conteggio numerico delle serie associate a un singolo studio. Il campo $SStartTime$ determina il timestamp di inizio della prima acquisizione della prima serie dello studio, calcolato mediante la funzione:
+\begin{equation}
+    SStartTime = \min(AcquisitionDate + AcquisitionTime)
+\end{equation}
+Analogamente, il campo $SEndTime$, corrispondente all'istante di acquisizione dell'ultima immagine dell'ultima serie, viene estratto come:
+\begin{equation}
+    SEndTime = \max(AcquisitionDate + AcquisitionTime)
+\end{equation}
+La durata complessiva dello studio radiologico viene infine calcolata per differenza:
+\begin{equation}
+    SDuration = SEndTime - SStartTime
+\end{equation}
+
+Per ragioni di performance computazionale, l'analisi è stata semplificata scegliendo di estrarre solo la prima immagine di ogni serie. Per una migliore accuratezza viene fatto notare che sarebbe più opportuno scegliere di acquisire anche l'immagine della serie finale per il calcolo di \textit{SendTime}. Un'altra considerazione fatta per evitare di introdurre immagini di post-processing all'analisi, viene fatta la scelta di includere solo il campo \textit{ImageType} che ha valore \textit{Primary}.
+
+Il secondo algoritmo prevede la creazione della ScannerMap. 
+La chiave \textit{StudyDate} e \textit{DeviceSerialNumber}, permette di associare ad ogni studio un macchinario e una data specifica. Per ogni studio nel metaMap, la funzione \texttt{isNewExistingOrMerge()} stabilisce se lo studio in esame appartiene o meno a un incontro clinico (\textit{encounter}) già aperto o se sia necessario generarne uno nuovo. Attraverso la funzione \texttt{isNewExistingOrMerge()}, il sistema valuta la variabile di stato $eStatus$ verificando tre condizioni sequenziali:
+\begin{enumerate}
+    \item Se nella giornata corrente il paziente non è ancora stato associato ad alcuna prestazione su quel macchinario, viene inizializzato un nuovo \textit{encounter}.
+    \item Se il paziente è già presente nella medesima giornata, l'algoritmo verifica la continuità temporale con la prestazione precedente.
+    \item Se l'intervallo temporale tra la fine dell'esame precedente e l'inizio del nuovo esame è inferiore a una soglia limite (impostata di default a 20 minuti), la prestazione viene aggregata all'incontro precedente (\textit{Merge}); in caso contrario, viene considerata come un \textit{encounter} indipendente.
+\end{enumerate} 
+
+Il campo \textit{EncounterID} viene generato tramite la funzione: \textit{defineEncounterID(PatientID, tempEncounterMap, eStatus)}, la quale rappresenta l'identificativo dell'incontro basato sull'eStatus.
+Vengono poi definiti \textit{EStartTime}, \textit{EEndTime}, \textit{EDescription} ed \textit{EDuration} per rappresentare rispettivamente il momento di inizio, fine  e durata dell'encounter. 
+
+Dal punto di vista algoritmico, il contributo più originale riguarda la gestione degli incontri multi-esame. Il sistema identifica e raggruppa gli encounter calcolando l'intervallo temporale tra esami consecutivi dello stesso paziente determinando la continuità dell'incontro tramite una soglia personalizzabile.
+
+La validazione dello studio è stata condotta confrontando il volume degli esami, il numero di encounter e i timing prodotti dai metadati DICOM con i dati ricavati dal RIS su una rete sanitaria di grandi dimensioni per una durata di due anni.
+Dai risultati dell'analisi, come mostrato nella Figura \ref{fig:nifflerIMAG}, viene dimostrata la superiorità dell'approccio basato sul DICOM rispetto al RIS per l'accuratezza delle metriche calcolate. Viene però evidenziato che i dati DICOM non sono sufficienti per stimare con certezza l'inizio e la fine di una prestazione perchè non considerano il tempo necessario per la preparazione e l'uscita dalla sala del paziente. Al contrario, queste informazioni sono facilmente ricavabili dai dati del RIS.
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=1\linewidth]{template tesi/LaTeX/en/Figure/NIFFLERIMAG.png}
+\end{center}
+\caption{Niffler scanner utilization}
+\label{fig:nifflerIMAG}
+\end{figure}
+
+% -----------------------------------------------------------
+\subsection{Brevetto Philips US~12,205,711~B2}
+\label{subsec:bobine_brevetto}
+% -----------------------------------------------------------
+Una soluzione molto diversa rispetto all'accesso diretto ai flussi DICOM è descritta nel brevetto statunitense US~12,205,711~B2 (\textit{Cross-Vendor Cross-Modality Imaging Workflow Analysis}), intestato a Koninklijke Philips N.V.~\cite{Bobinepatent}. 
+
+In questo caso viene proposto un approccio basato sull'acquisizione dei segnali fisici presenti nell'ambiente della sala diagnostica durante l'esecuzione delle procedure, escludendo qualsiasi integrazione con il software delle apparecchiature dell'ospedale.
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.6\linewidth]{template tesi/LaTeX/en/Figure/bobina.png}
+\end{center}
+\caption{}
+\label{fig:bob}
+\end{figure}
+
+Come mostrato nella Figura \ref{fig:bob}, il principio fondante del sistema è il \textit{disaccoppiamento fisico-informatico}: anziché accedere ai dati prodotti dall'apparecchio tramite interfacce software, il brevetto prevede l'installazione di sensori fisici all'interno della \textit{Data Security Zone}, ovvero lo spazio in cui è collocato l'apparecchio di imaging, capaci di captare le emissioni elettromagnetiche e acustiche generate dalla macchina.
+
+Nel caso specifico delle apparecchiature MRI, due tipologie di sensori sono previste: una \textit{bobina di pickup a radiofrequenza} (\textit{RF pickup coil}), che registra la sequenza degli impulsi RF emessi durante le acquisizioni, e un microfono, che cattura il caratteristico profilo acustico prodotto dalle bobine di gradiente durante l'esecuzione delle sequenze.
+Ciascuna sequenza MRI produce, dal punto di vista fisico, una firma caratteristica sia nel dominio RF, in termini di rapporto tra le ampiezze dei treni di impulsi e della fase relativa tra impulsi successivi, sia in quello acustico, con profili di rumore distinti e riconoscibili a seconda della tipologia di sequenza. Queste \textit{feature} fisiche vengono estratte da un'unità di preprocessamento installata all'interno della sala, che genera un \textit{feature pattern} anonimizzato, privo di qualsiasi informazione riferibile al paziente o al produttore dell'apparecchio, e lo trasmette a un'unità di elaborazione esterna. Quest'ultima impiega un modello di \textit{machine learning} addestrato per identificare la procedura in corso e misurarne i parametri temporali.
+
+Il principale vantaggio di questo approccio risiede nella sua indipendenza assoluta dal software degli apparecchi perchè il sistema non richiede nè accesso a interfacce proprietarie nè dipende da aggiornamenti firmware o software degli scanner, e funziona con apparecchiature di qualsiasi costruttore (\textit{cross-vendor}) e di qualsiasi modalità (\textit{cross-modality}). L'architettura, per come è costruita, prevede che nessuna informazione sensibile transiti verso sistemi esterni, facilitando la conformità le norme sulla provacy rispetto a soluzioni che operano direttamente su metadati.
+
+Tuttavia, questo approccio presenta limitazioni rilevanti rispetto alle metodologie adottate nei precedenti studi. I segnali fisici estratti sono molto meno ricchi di informazioni rispetto ai metadati DICOM. Risulta possibile riconoscere la tipologia di sequenza e misurare i suoi parametri temporali, ma non ci si può ricondurre alle informazioni cliniche relative all'identificazione dello studio. Inoltre, l'installazione fisica di sensori in sala diagnostica richiede interventi infrastrutturali che presuppongono l'accordo delle strutture ospitanti. In ambienti ospedalieri reali, la variabilità degli spazi fisici e la presenza di schermature RF già esistenti nelle sale MRI possono influenzare la qualità del segnale captato dai sensori, introducendo una sorgente di incertezza che non può essere eliminata senza la presenza di ulteriori informazioni sullo studio.
+
+La metodologia basata sui metadati del DICOM e RIS, consente di accedere a un patrimonio informativo più ricco senza richiedere alcuna installazione di hardware aggiuntivo nelle sale diagnostiche, configurandosi come soluzione a minore impatto infrastrutturale e più facilmente replicabile su scala multi-ospedaliera. 
+Nonostante la loro ricchezza informativa, questo tipo di soluzioni rimane soggetto a rumore, causato da errori di mancata valorizzazione dei tag, errori umani, problemi di trasmissione e ricezione o poca standardizzazione nel formato dei dati.
+
+
+% -----------------------------------------------------------
+\subsection{App prefabbricata per MRI workflow}
+\label{subsec:app_prefabbricata}
+% -----------------------------------------------------------
+
+Nel panorama delle soluzioni disponibili per l'analisi dei flussi di lavoro di Risonanza Magnetica, la piattaforma Qaelum MRI Efficiency~\cite{qaelum} rappresenta una delle soluzioni presenti sul mercato.
+Qaelum MRI attraverso il \textit{Vendor Neutral Archive} (VNA) si integra con qualsiasi PACS tramite standard DICOM, senza richiedere connessioni proprietarie con i produttori degli scanner. Il sistema calcola in modo continuo un set di KPI operativi, tra cui l'\textit{Active Imaging Ratio} (AIR), ovvero il rapporto tra il tempo di acquisizione effettiva e il tempo totale di occupazione del paziente, la durata dei singoli studi, il tempo inter-sequenza, la composizione dei protocolli e l'utilizzo delle bobine, generando visualizzazioni di trend automatiche, segnalazioni di disomogeneità di protocollo e un sistema per le azioni correttive.
+Tuttavia, trattandosi di un software proprietario, non è stato possibile testarne l'effettivo funzionamento, limitando la possibilità di verificare se offra reali funzionalità aggiuntive rispetto alle altre soluzioni analizzate.
+
+Dal confronto tra i diversi approcci emergono due differenze sostanziali:
+Le soluzioni commerciali sono progettate per monitorare un insieme predefinito di KPI su macchinari specifici. Di conseguenza, per esigenze analitiche che richiedono una visione d'insieme e non limitata a una singola tecnologia, questa tipologia di servizio risulta insufficiente.
+Il secondo aspetto è che le piattaforme commerciali operano tipicamente in modalità Software as a Service (SaaS) o tramite installazioni locali vincolate ad accordi con il fornitore. Questo approccio introduce una forte limitazione sul riutilizzo dei dati estratti per finalità di ricerca. Al contrario, le potenzialità di investigazione e di personalizzazione si ampliano se si possiede il pieno controllo del flusso di lavoro e dell'infrastruttura.
+
+\newpage

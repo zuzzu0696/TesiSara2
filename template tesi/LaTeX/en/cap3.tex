@@ -1,0 +1,1440 @@
+\chapter{Materiali e Metodi}
+\label{chap:materiali}
+
+Il lavoro descritto in questo capitolo è stato condotto durante il periodo di tirocinio presso l'azienda \textit{Liguria Digitale S.p.A.}. L'attività si è focalizzata sulla descrizione della pipeline per la ricezione, normalizzazione, identificazione e analisi dei dati generati dai presidi sanitari partner durante l'esecuzione di prestazioni di imaging diagnostico.
+
+\section{Origine del dato}
+\label{sec:modelli_alimentazione} 
+
+Sfruttando i dati generati dall'ecosistema informativo radiologico (HIS, RIS, PACS e VNA), la pipeline estrae i metadati per monitorare l'efficienza e la capacità produttiva dei macchinari per la diagnoastica.
+
+Il protocollo è strutturato per gestire flussi di dati PACS/VNA provenienti da diverse fonti e tipologie di file.
+Nello specifico sono previsti tre modelli con esigenze di acqusizione ed elaborazione differente:
+
+\begin{itemize}
+    \item \textbf{Modello A}: strutture sanitarie il cui flusso PACS risulta interrogabile tramite servizi esterni implementati sulla piattaforma ElasticSearch \cite{Elastic}. Tali dati provengono originariamente dal sistema VNA e una società incaricata si occupa della loro immissione all'interno di Elastic. Le informazioni vengono infine esportate direttamente in formato \texttt{.csv}.
+    \item\textbf{Modello B}: struttura sanitaria che prevede l'esportazione dei dati PACS in formato \texttt{.xlsx}, da normalizzare mediante procedura manuale o macro automatica dedicata per assumere la struttura del modello A.
+    \item \textbf{Modello C}: struttura sanitaria il cui sistema esporta dati in formato testuale con separatore pipe \texttt{(|)}, da importare e normalizzare come il modello A mediante procedura guidata o macro automatica dedicata.
+\end{itemize}
+
+\section{Selezione dei Campi e Definizione della Chiave Primaria}
+Il primo passo per il raggiungimento dell'obiettivo è stato l'identificazione dei campi obbligatori che contengono informazioni riguardo al momento, il luogo e la modalità con cui è stato effettuato uno studio. Questa operazione di selezione preliminare ha permesso di isolare una serie di campi all'interno della mole di metadati.
+Poiché la pipeline è stata inizialmente modellata sul flusso nativo del Modello A, proveniente da un'infrastruttura VNA, la selezione dei campi è stata fortemente condizionata dalla variabilità di questa sorgente.
+Poichè il VNA dispone di una base dati molto eterogenea e poco standardizzata, un'analisi preliminare ha dimostrato che i tag tipicamente utilizzati in letteratura come \textit{AcquisitionDate} \texttt{(0008,0022)}, \textit{AcquisitionTime} \texttt{(0008,0032)} e \textit{DeviceSerialNumber} \texttt{(0018,1000)}, erano spesso non valorizzati.
+Per questa ragione, per identificare in che momento della giornata, in che luogo, con quale macchina e con quale modalità un paziente ha effettuato uno studio, i metadati che sono stati utilizzati per l'analisi sono mostrati nella Tabella \ref{tab:dizionario_dati}:
+
+\footnotesize
+\begin{longtable}{lll p{5.5cm}}
+\caption{Dizionario dei metadati integrati (PACS/RIS) estratti dalla pipeline.} \label{tab:dizionario_dati} \\
+\toprule
+\textbf{Categoria Logica} & \textbf{Nome Campo} & \textbf{Sorgente} & \textbf{Descrizione / Finalità Analitica} \\ 
+\midrule
+\endfirsthead
+
+% Questo pezzo definisce l'intestazione che apparirà in cima alla SECONDA pagina
+\toprule
+\textbf{Categoria Logica} & \textbf{Nome Campo} & \textbf{Sorgente} & \textbf{Descrizione / Finalità Analitica} \\ 
+\midrule
+\endhead
+
+\midrule
+\multicolumn{4}{r}{\textit{Continua nella pagina successiva}} \\
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+
+% --- INIZIO DATI TABELLA ---
+\textbf{Identificazione Studio} & \texttt{patient\_id} & DICOM & Identificativo anonimizzato del paziente. \\
+& \texttt{studyinstanceuid} & DICOM & UID univoco dello studio radiologico. \\
+& \texttt{studydate} / \texttt{studytime} & DICOM & Data e orario di inizio dell'esame. \\
+& \texttt{AccessionNumber} & RIS / DICOM & Codice identificativo della richiesta della prestazione. \\
+\midrule
+\textbf{Anagrafica Macchina} & \texttt{AeTitle} & DICOM & Application Entity Title del nodo chiamante. \\
+& \texttt{dicommanufacturer} & DICOM & Costruttore dello scanner (es. Siemens, GE). \\
+& \texttt{modality} & DICOM & Modalità diagnostica (CT, MR, MG). \\
+& \texttt{studydescription} & DICOM & Descrizione testuale della procedura eseguita. \\
+\midrule
+\textbf{Infrastruttura e Centro} & \texttt{pacs} / \texttt{AetClient} & DICOM & Parametri di routing del server locale. \\
+& \texttt{cur} / \texttt{prov} / \texttt{codprov} & RIS & Codici identificativi della struttura e della provincia. \\
+\midrule
+\textbf{Metriche Derivate} & \texttt{numimages} & DICOM & Numero totale di istanze (immagini) nello studio. \\
+& \texttt{studydayofweek} & Calcolato & Giorno della settimana dell'esame (per dashboard). \\
+& \texttt{studymonthofyear} & Calcolato & Mese dell'anno (analisi dei trend stagionali). \\
+& \texttt{study\_timehourofday} & Calcolato & Fascia oraria di esecuzione (curve di carico orario). \\
+& \texttt{document\_ID} & Calcolato & Identificativo unico del record dello studio acquisito. \\
+
+% --- FINE DATI TABELLA ---
+
+\end{longtable}
+\normalsize
+
+ 
+Nello standard DICOM, il tag \textit{StudyInstanceUID} \texttt{(0020,000D)} dovrebbe fungere da identificativo univoco globale del singolo esame. Tuttavia, la presenza di record duplicati, causati da anomalie di trasmissione oppure salvataggi multipli, ha reso questo campo non abbastanza affidabile per utilizzarlo come chiave univoca. Per questo motivo, è stata definita una chiave composta dalla combinazione dei seguenti quattro campi:
+\begin{equation}
+    \text{Primary Key} = \{ \texttt{patient\_id}, \texttt{studydate}, \texttt{studytime}, \texttt{studyinstanceuid} \}
+\end{equation}
+
+Dal punto di vista architetturale, è necessario evidenziare che l'analisi di questo sistema è centrata sullo \textit{Studio} e non sulla singola \textit{Serie}. Un'analisi ideale dovrebbe estendersi sulle singole prestazioni delle apparecchature di diagnostica, ma gli attributi \textit{SeriesInstanceUID}, \textit{SeriesTime}, \textit{ImageType} e la certezza di quale macchinario li abbia generati non sono al momento disponibili.
+
+Tuttavia, nel contesto esaminato, l'adozione dell'entità \textit{Studio} rappresenta la scelta metodologica più appropriata perché l'obbiettivo è capire l'indice di saturazione delle macchine, quindi le serie dovrebbero essere comunque aggregate al loro studio di riferimento.
+
+Infine, l'introduzione delle feature \texttt{studydayofweek}, \texttt{study\_timehourofday} e \texttt{studymonthofyear} rispondono alla necessità di alimentare le dashboard presenti nella piattaforma Elastic, consentendo di effettuare indagini visive immediate sui pattern di utilizzo orari e settimanali dei macchinari ed identificare anomalie nei flussi di ricezione dei dati.
+
+
+La scelta di dare priorità agli esami di risonanza magnetica, tomografia computerizzata e mammografia, escludendo altre metodiche (come l'Ecografia o la Radiografia) si basa sui seguenti criteri:
+
+\begin{itemize}
+  \item \textbf{Caratteristiche e tracciabilità delle apparecchiature:} Trattandosi di macchinari di grandi dimensioni e installazioni fisse, TC, MG e RM garantiscono una maggiore certezza riguardo alla loro effettiva localizzazione. Inoltre, essendo soggetti a protocolli di monitoraggio, è più facile reperire informazioni precise su eventuali collaudi o dismissioni rispetto a dispositivi portatili o più semplici (come gli ecografi). Questo rende la stima del loro utilizzo per singola area o plesso molto più affidabile, assicurando una corretta acquisizione del dato alla fonte.
+
+  \item \textbf{Completezza e qualità del dato:} I dati provenienti dai sistemi PACS per TC, MG e RM sono generalmente caratterizzati da un livello di dettaglio superiore. L'aggiunta informativa garantisce una maggiore confidenza nell'analisi della modalità d'uso e dei volumi di attività.
+
+  \item \textbf{Impatto sulle liste d'attesa:} Attualmente, le criticità maggiori in termini di tempi di attesa si riscontrano sulle grandi apparecchiature. Dare priorità alla loro elaborazione permette di fornire ai decisori dati di alto valore, mirati alla risoluzione dei problemi organizzativi più urgenti.
+\end{itemize}
+
+L'analisi viene effettuata singolarmente per ogni apparecchiatura (TC, MG, RM) e per ciascuna area o plesso. Il periodo analizzato può variare dal singolo mese al trimestre fino al dato annuale, a seconda delle necessità. La metodologia di monitoraggio segue una logica incrementale: si inizia con l'analisi del singolo mese di avvio, mettendolo a confronto con l'analogo periodo dell'anno precedente. Si procede poi con il confronto dei periodi cumulati (primi due mesi, primi tre mesi, e così via) permettendo di osservare l'andamento progressivo dei dati. Il ciclo si conclude con il confronto annuale finale.
+
+In conformità con le direttive del GDPR, la pipeline esclude a monte l'elaborazione di dati clinici sensibili o diagnostici del paziente, concentrandosi esclusivamente sulle variabili inerenti al macchinario e all'istituzione che li genera. La fattibilità di tale architettura è garantita dal livello di aderenza dei sistemi nativi dei vari enti agli standard DICOM e alla messaggistica HL7/FHIR
+
+
+\section{Strumenti tecnologici e ambiente software}
+L'infrastruttura per l'acquisizione, il processing e la successiva visualizzazione dei metadati si avvale di strumenti software, selezionati in base alle esigenze di ciascuna fase della pipeline:
+\begin{itemize}
+\item \textbf{Acquisizione dei dati:} La piattaforma \textit{ElasticSearch} è stata impiegata per l'interrogazione, il recupero e l'analisi dei flussi nativi provenienti dal sistema VNA per tutte le strutture sanitarie afferenti al Modello A.
+\item \textbf{Normalizzazione dei dati:} Le procedure di estrazione e trasformazione eseguite per i Modelli B e C sono state svolte all'interno dell'ambiente \textit{Microsoft Excel} tramite macro in codice VBA. I software \textit{Notepad++} e altri editor di testo sono stati utilizzati per il controllo della codifica (UTF-8) e la verifica dei delimitatori nei file \texttt{.csv}.
+\item \textbf{Business Intelligence e Reportistica:} L'architettura di modellazione dati relazionale e lo sviluppo dei cruscotti di monitoraggio sono stati realizzati tramite \textit{Microsoft Power BI}. Infine, per la sintesi e la presentazione dei parametri in analisi è stato utilizzato \textit{Microsoft PowerPoint}.
+\end{itemize}
+
+
+\section{Pipeline di acquisizione ed elaborazione dati}
+\subsection{Procedura di acquisizione dati per Modello A}
+
+L'acquisizione dei dati PACS relativi alle strutture sanitarie che adottano il modello A si basa sull'interrogazione diretta della piattaforma \textit{Elastic}. In questo specifico scenario, i flussi informativi vengono inoltrati tramite servizi esterni verso il sistema VNA e, successivamente, vengono inseriti nella piattaforma \textit{Elastic} a cura di una società terza. Poiché il sistema consente l'esportazione diretta delle informazioni nel formato finale richiesto, la metodologia applicata elimina la necessità di procedere a successive fasi di elaborazione o trasformazione dei dati.
+Nella tabella \ref{tab:tracciato_colonne_totali} è mostrato il formato richiesto per ogni modello, l'ordine e i caratteri di ogni campo devono essere rispettati per poter essere inseriti correttamente nel database complessivo:
+
+\begin{table}[htbp]
+\centering
+\caption{Tracciato record complessivo dei metadati estratti}
+\label{tab:tracciato_colonne_totali}
+\renewcommand{\arraystretch}{1.5}
+
+% --- PRIMA PARTE DELLE COLONNE ---
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{studydate} & \texttt{document\_id} & \texttt{issuer} & \texttt{pacs} & \texttt{accessnumber} & \texttt{modality} & \texttt{numimages} & \texttt{patientid} & \texttt{studydescription} & \texttt{studydate\_1} \\ \hline
+\end{tabular}%
+}
+
+\vspace{0.2cm} % Controlla millimetricamente lo spazio verticale tra le due parti (puoi ridurlo o azzerarlo)
+
+% --- SECONDA PARTE DELLE COLONNE ---
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{study\_time} & \texttt{dicommanufacturer} & \texttt{aetitle} & \texttt{aetclient} & \texttt{cur} & \texttt{prov} & \texttt{codprov} & \texttt{studydayofweek} & \texttt{study\_timehourofday} & \texttt{studymonthofyear} & \texttt{studyinstanceuid} \\ \hline
+\end{tabular}%
+} 
+
+\end{table}
+
+Prima di procedere all'esportazione dei record mensili, è stato scelto di applicare dei filtri mirati all'esclusione delle modalità non pertinenti all'analisi di interesse e alla verifica della presenza dei soli record valorizzati nel campo \textit{modality}.
+La presenza di questi filtri è spiegata dalla necessità di includere solo le modalità relative alla Risonanza Magnetica, Tomografia Computerizzata e Mammografia, in quanto saranno studiate nel dettaglio nelle sezioni successive.
+Se l'analisi prevedesse l'analisi anche di altre apparecchiature diagnostiche allora questo filtro andrebbe modificato.
+
+Segue la lista dei dei parametri di filtraggio:
+\begin{itemize}
+    \item \texttt{Modality: exist} (esclude i campi nulli)
+    \item \texttt{NOT modality\_full.keyword: is one of [IVUS, |VUS,HD, IVUS,HD,SR]}
+    \item \texttt{NOT modality\_full.keyword: is one of [BMD, DOC, SR, EE, ES, HD, KO, PR, \\
+    SC, SEG, STEALTH\_NAV\_RAW]}
+\end{itemize}
+
+Terminata questa operazione, è possibile procedere con lo scaricamento dei dati, all'interno della sezione \textit{[PACS VNA] Elenco studi} tramite il menù contestuale (l'icona con i tre punti) selezionando la voce ``Download .csv''.
+
+Per mitigare gli errori dovuti ai ritardi nella trasmissione dei dati e quindi ridurre il numero di informazioni non acquisite, il download dei dati è programmato con un differimento di dieci giorni rispetto alla conclusione del mese di riferimento. Durante il periodo di differita, deve essere monitorato il flusso dei nuovi dati in ingresso, così da verificare che la probabilità di ricevere volumi significativi dopo tale data sia minimizzata.
+Questa procedura è descritta nel dettaglio nella sezione \ref{sec:settimane}.
+Con questo approccio il volume dei dati in arrivo cala come si vede in figura
+
+
+
+
+\subsubsection{Interfaccia di Monitoraggio ELASTIC}
+
+I dati nella piattaforma \textit{Elastic} sono importati con una routine giornaliera che ha inizio verso la mezzanotte e si conclude avvenuta l'interrogazione di tutte le strutture appartenenti al modello A. Di conseguenza, non è possibile consultare i dati del giorno corrente, poiché l'aggiornamento viene eseguito durante la notte successiva. Fanno eccezione le strutture inserite per ultime nel sistema: se elaborate in ritardo, i loro dataset potrebbero già includere i dati PACS della notte in corso e quindi essere visibili già dal giorno della loro acquisizione.\\
+Le dashboards presenti nell'interfaccia permettono il controllo della ricezione dei dati PACS attraverso le viste grafiche:
+
+\begin{enumerate}
+    \item Indicatori chiave di prestazione (KPI): numero studi, numero immagini e numero pazienti unici.
+    \item Elenco delle sigle PACS ricevute nel periodo di osservazione.
+    \item L'andamento del volume degli studi, in base al periodo selezionato il temppo può essere scandito giornalmente, mesnilmente, ecc.
+    \item Distribuzione annuale del numero di studi.
+    \item Matrice oraria di distribuzione settimanale, con scala cromatica dal celeste al blu scuro a evidenziare i cluster densi di attività.
+    \item Bar plot del numero studi per ora, giorno e mese.
+    \item Numero degli studi suddiviso per \texttt{pacs}.
+    \item Grafico a torta delle top 10 \texttt{modality}.
+    \item Grafico a torta della distribuzione per \texttt{dicommanufacturer}.
+    \item Grafico a torta delle top 20 tipologie di \texttt{studydescription} e la relativa tabella estesa dei primi 80 esami.
+    \item Tabelle delle top 50 multimodalità, dei top 80 \texttt{dicommanufacturer}, dei top 80 \texttt{aetitle} e top 100 classi di provenienza dell'esame.
+    \item Tabella granulare ``Elenco study'' contenente i record completi con tutti i 21 campi in analisi.
+\end{enumerate}
+
+
+
+Queste Dashboard sono strumenti fondamentali per identificare tempestivamente i cambiamenti e le eventuali anomalie all'interno dei flussi di dati. Inoltre, nel caso in cui una struttura sanitaria debba affrontare una separazione tra dipartimenti, l'adozione di un PACS interdipartimentale evita l'insorgere di gravi problematiche operative. Essendo un sistema indipendente dalle singole unità, il PACS garantisce la totale tracciabilità delle informazioni anche dopo la divisione. Infine, la conoscenza approfondita del nome del PACS e degli AE Title dei macchinari presenti nella struttura semplifica notevolmente le operazioni tecniche: ciò permette sia di risalire rapidamente alla provenienza dei dati, sia di creare una nuova analisi separata o di inglobare agevolmente le apparecchiature in un altro sistema informativo senza incontrare particolari difficoltà. 
+Risulta fondamentale implementare un controllo quotidiano delle dashboard principali, con particolare attenzione alla distribuzione volumetrica degli studi eseguiti, come si vede in esempio in Figura \ref{fig:dist}, al fine di rilevare tempestivamente variazioni significative. Tale monitoraggio preventivo consente di segnalare con rapidità eventuali anomalie nella ricezione dei dati, scongiurando il rischio che compromettano l'integrità delle analisi successive.
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.65\linewidth]{template tesi/LaTeX/en/Figure/andamentopacs.png}
+\end{center}
+\caption{Esempio si  una distribuzione di esami nel mese di Maggio.}
+\label{fig:dist}
+\end{figure}   
+
+
+\subsection{Procedura di acquisizione dati per Modello B}
+
+\subsubsection{Acquisizione e Normalizzazione Manuale PACS}
+La trasmissione dei dati PACS relativi alle strutture che adottano il Modello B avviene mensilmente entro i primi giorni del mese. I file \texttt{.xlsx}, denominati secondo lo standard ``anno/mese'', devono essere conformati alle specifiche dei database interni di per assicurarne l'integrazione e l'elaborazione nei sistemi. \\
+Il file originale è una tabella composta da diciotto campi \textit{DICOM}:
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{studydate} & \texttt{document\_id} & \texttt{pacs} & \texttt{accessnumber} & \texttt{modality} & \texttt{numimages} & \texttt{patientid} & \texttt{studydescription} & \texttt{studydate.1} \\ \hline
+20260521 & 1.3.76.13.65829.2.20260 & PACS\_es & AN-192 & MR\textbackslash SR & 142 & PT-0912 & RM ENC. & 2026-05-21 \\ \hline
+\end{tabular}%
+}
+\label{tab:pacs_data1}
+\end{table}
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{study\_time} & \texttt{dicommanufacturer} & \texttt{descrizione\_macchina} & \texttt{aetitle} & \texttt{prov} & \texttt{codprov} & \texttt{studydayofweek} & \texttt{study\_timehourofday} & \texttt{study\_monthofyear} \\ \hline
+09:34:12 & XNeu & MAG & AE\_es & MI & 015 & 4 & 9 & 5 \\ \hline
+\end{tabular}%
+}
+\caption{Tabella dei campi Dicom senza normalizzazione (valori di esempio).}
+\label{tab:pacs_data2}
+\end{table}
+
+
+
+Nello specifico, la sequenza delle attività manuali da eseguire all'interno dell'ambiente software Microsoft Excel per formattare correttamente la tabella si articola nei seguenti passaggi:
+\begin{enumerate}
+    \item Sostituzione di tutte le virgole (,) e punti e virgola (;) con degli spazi vuoti;
+    \\questo step è necessario per la conversione successiva del file in formato \texttt{.csv}.
+    \item Sostituzione dei valori nella colonna \texttt{pacs} nel caso non corrisondano allo standard concordato.
+    \item Duplicazione delle colonne \texttt{studydate}, \texttt{document\_id}, \texttt{dicommanufacturer}, \texttt{aetitle}, \texttt{modality} rinominate secondo lo standard \texttt{[nome\_colonna]\_original}:
+    \begin{itemize}
+        \item \texttt{document\_id} $\rightarrow$ \texttt{document\_id\_original}
+        \item \texttt{studydate} $\rightarrow$ \texttt{studydate\_original}
+        \item \texttt{dicommanufacturer} $\rightarrow$ \texttt{dicommanufacturer\_original}
+        \item \texttt{aetitle} $\rightarrow$ \texttt{aetitle\_original}
+        \item \texttt{modality} $\rightarrow$ \texttt{modality\_original}
+    \end{itemize}
+    \item Svuotamento dei valori all'interno della colonna \texttt{document\_id}.
+    \item Inserimento della colonna \texttt{issuer} tra \texttt{document\_id} e \texttt{pacs}.
+    \item Inserimento della colonna \texttt{aeclient} tra \texttt{aetitle} e \texttt{prov}.
+    \item Inserimento della colonna \texttt{cur} tra \texttt{aeclient} e \texttt{prov}.
+    \item Rielaborazione delle colonne \texttt{studydate}, \texttt{document\_id}, \texttt{dicommanufacturer}, \texttt{aetitle}, \texttt{aeclient}, attraverso le funzioni Excel seguenti:
+    \begin{lstlisting}[language=SQL]
+-- Rielaborazione del formato della data
+    Studydate = STRINGA.ESTRAI([@[studydate_original]];5;2) & "/" & STRINGA.ESTRAI([@[studydate_original]];7;2) & "/" & STRINGA.ESTRAI([@[studydate_original]];1;4) & " 12:00:00 AM"
+    \end{lstlisting}
+    \begin{lstlisting}[language=SQL]
+-- Creazione del Document_ID
+    document_id = "[SiglaA]AnnoMese_" & (rif.riga([@[studydate]])-1)
+    \end{lstlisting}
+    \begin{lstlisting}[language=SQL]
+-- Creazione del campo Dicom Manufacturer
+    dicommanufacturer = [@[dicommanufacturer_original]] & " " & [@[descrizione_macchina]] & " " & [@[aetitle_original]]
+    \end{lstlisting}
+    \begin{lstlisting}[language=SQL]
+-- Creazione del campo aetitle da descrizione macchina
+    aetitle = [@[descrizione_macchina]]
+    \end{lstlisting}
+    \begin{lstlisting}[language=SQL]
+-- Creazione di aeclient
+    aeclient = [@[aetitle_original]]
+    \end{lstlisting}
+
+    \item Rielaborazione del campo \texttt{modality} seguendo gli step:
+    \begin{itemize}
+        \item Sostituzione della barra \textit{(/)} con caratteri \texttt{(",")}
+        \item Inserimento delle parentesi quadre all'inizio e alla fine dei valori attraverso la funzione:
+        \begin{lstlisting}[language=SQL]
+-- Inserimento parentesi quadre
+    modality = "[""" & A1 & """]"
+        \end{lstlisting}
+    \end{itemize}
+
+    \item Inserimento di una nuova colonna denominata \texttt{studyinstanceuid} in corrispondenza dell'ultima posizione a destra della tabella.
+    \begin{lstlisting}[language=SQL]
+-- Inserire studyinstanceUID
+    studyinstanceuid = [@[document_id_original]]
+    \end{lstlisting}
+
+    \item Copia del contenuto di \texttt{studydate} nella colonna \texttt{studydate\_1}.
+
+    \item Eliminazione delle colonne temporanee con estensione \texttt{\_original}.
+    \item Salvataggio del file in formato \texttt{.csv} (UTF-8).
+
+\end{enumerate}
+
+
+\textbf{Nota di compatibilità locale:} A causa dell'utilizzo della versione italiana di Excel, i campi esportati sono delimitati da punti e virgola invece che da virgole. Per risolvere, aprire il file con un editor di testo (es. Blocco Note) e sostituire tutte le occorrenze di punti e virgola (\texttt{;}) in virgole (\texttt{,}).
+
+\subsubsection{Acquisizione e Normalizzazione Automatica PACS}
+L'automatizzazione del flusso di operazioni per la normalizzazione del file originale è effettuata tramite la macro \texttt{Normalizzazione\_StrutB()}, la quale esegue le procedure manuali e provvede al salvataggio diretto del dataset in un file di output.
+
+Per l'utilizzo della macro all'interno dell'ambiente Microsoft Excel:
+\begin{enumerate}
+    \item Apertura del file Excel abilitato alle macro.
+    \item Seguire il percorso:\\ \texttt{Visualizza} $\rightarrow$ \texttt{Macro} $\rightarrow$ \texttt{Visualizza Macro} $\rightarrow$ \texttt{Normalizzazione\_StrutB} $\rightarrow$ \texttt{Esegui}
+    \item Selezione del file originale da elaborare tramite il prompt grafico. Il file convertito verrà salvato nella medesima cartella d'origine con la nomenclatura: \\
+    \texttt{nomefileoriginale\_anno-mese-giorno\_oraminuti.csv}.
+\end{enumerate}
+
+Nel caso in cui sia necessario inserire il codice in un foglio di lavoro nuovo, creare un file Excel con attivazione macro (\texttt{.xlsm}) e adattare il codice sorgente al formato specifico del file di esportazione della struttura, avendo cura di aggiornare i riferimenti ai nomi delle colonne, la sigla PACS di destinazione (\texttt{[SIGLA\_B]}) e il prefisso del campo \texttt{document\_id} (\texttt{[SiglaA]AnnoMese\_}).
+Al termine dell'operazione il file finale sarà formattato nel modo seguente:
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{studydate} & \texttt{document\_id} & \texttt{issuer} & \texttt{pacs} & \texttt{accessnumber} & \texttt{modality} & \texttt{numimages} & \texttt{patientid} & \texttt{studydescription} & \texttt{studydate\_1} \\ \hline
+08/11/2026 12:00:00 AM & Doc1 & & Ist & 258-1 &"[""MR"",""SR""]" & 941 & 201802419/499 & MR Cervello & 08/11/2026 12:00:00 AM \\ \hline
+\end{tabular}%
+} 
+\label{tab:pacs_data3}
+\end{table}
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{study\_time} & \texttt{dicommanufacturer} & \texttt{aetitle} & \texttt{aetclient} & \texttt{cur} & \texttt{prov} & \texttt{codprov} & \texttt{studydayofweek} & \texttt{study\_timehourofday} & \texttt{studymonthofyear} & \texttt{studyinstanceuid} \\ \hline
+09:10:21 & NE BRILL & NE & BRILL & & PS & 17 & 8 & 9 & 3 & 3,1.3.76.158.1 \\ \hline
+\end{tabular}%
+} 
+\caption{Tabella dei campi Dicom normalizzati (valori di esempio).}
+\label{tab:pacs_data4}
+\end{table}
+
+
+\newpage
+\subsubsection{Codice Normalizzazione Modello B}
+Di seguito è descritto il codice della funzione \texttt{Normalizzazione\_StrutB()}:
+
+\begin{comment}
+\begin{lstlisting}[language=VBScript, caption={Codice di Normalizzazione Automatico}]
+Sub Normalizzazione_StrutB()
+    Dim wbOriginale As Workbook
+    Dim wbSorgente As Workbook
+    Dim wsTemp As Worksheet
+    Dim fd As FileDialog
+    Dim strPath As String, strFolder As String, nomeFile As String
+    Dim lastRow As Long, i As Long, j As Integer
+    Dim valL As String, valM As String, valN As String, valF As String, valA As String
+    Dim parti() As String, nuovoValoreF As String
+    Dim nuovoPercorso As String
+    Dim dataFormattata As String
+
+    ' 1. SCEGLI IL FILE EXCEL
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
+    With fd
+        .Title = "Seleziona il file Excel da elaborare"
+        .Filters.Clear
+        .Filters.Add "File Excel", "*.xlsx; *.xls; *.xlsm; *.xlsb"
+        If .Show = -1 Then
+            strPath = .SelectedItems(1)
+            strFolder = Left(strPath, InStrRev(strPath, "\"))
+            nomeFile = Mid(strPath, InStrRev(strPath, "\") + 1)
+            nomeFile = Left(nomeFile, InStrRev(nomeFile, ".") - 1)
+        Else
+            Exit Sub
+        End If
+    End With
+
+    Set wbOriginale = ThisWorkbook
+    Set wsTemp = wbOriginale.Sheets.Add
+    Application.ScreenUpdating = False
+
+    ' 2. APERTURA SORGENTE E COPIA
+    Set wbSorgente = Workbooks.Open(strPath)
+    wbSorgente.Sheets(1).UsedRange.Copy Destination:=wsTemp.Range("A1")
+    wbSorgente.Close SaveChanges:=False
+
+    ' 3. ELABORAZIONE DATI
+    With wsTemp
+        ' Pulizia caratteri speciali
+        .Cells.Replace What:=",", Replacement:=" ", LookAt:=xlPart
+        .Cells.Replace What:=";", Replacement:=" ", LookAt:=xlPart
+
+        ' Inserimento colonne (Issuer e Cur)
+        .Columns("C:C").Insert Shift:=xlToRight: .Range("C1").Value = "issuer"
+        .Columns("O:O").Insert Shift:=xlToRight: .Range("O1").Value = "cur"
+
+        lastRow = .Cells(.Rows.Count, "A").End(xlUp).Row
+        .Range("U1").Value = "studyinstanceuid"
+
+        For i = 2 To lastRow
+            ' Spostamento UID
+            .Cells(i, "U").Value = .Cells(i, "B").Value
+            .Cells(i, "B").Value = ""
+            
+            ' Trasforma data da YYYYMMDD a MM/DD/YYYY 12:00:00 AM
+            valA = Trim(.Cells(i, "A").Value)
+            If Len(valA) >= 8 Then
+                dataFormattata = Mid(valA, 5, 2) & "/" & Right(valA, 2) & "/" & Left(valA, 4) & " 12:00:00 AM"
+                .Cells(i, "A").Value = "'" & dataFormattata
+                .Cells(i, "J").Value = "'" & dataFormattata
+            End If
+            
+            ' Configurazione Campi Fissi
+            .Cells(i, "D").Value = "GALL"
+            
+            ' Formattazione Campo Modality DICOM standard
+            valF = Trim(.Cells(i, "F").Value)
+            If valF <> "" Then
+                parti = Split(valF, "\")
+                nuovoValoreF = "["
+                For j = LBound(parti) To UBound(parti)
+                    nuovoValoreF = nuovoValoreF & """" & Trim(parti(j)) & """"
+                    If j < UBound(parti) Then nuovoValoreF = nuovoValoreF & ","
+                Next j
+                nuovoValoreF = nuovoValoreF & "]"
+                .Cells(i, "F").Value = nuovoValoreF
+            End If
+            
+            ' Concatenazione Produttore/Modello in colonna L
+            valL = Trim(.Cells(i, "L").Value)
+            valM = Trim(.Cells(i, "M").Value)
+            valN = Trim(.Cells(i, "N").Value)
+            .Cells(i, "L").Value = Trim(valL & " " & valM & " " & valN)
+        Next i
+
+        ' Creazione document_id relazionale
+        .Range("B2:B" & lastRow).Formula = "=""Gall"" & Mid(valA, 9, 2)& Mid(valA, 1, 2) & ""_"" & (ROW()-1)"
+
+        ' Rinomina intestazioni di colonna standard
+        .Range("M1").Value = "aetitle"
+        .Range("N1").Value = "aetclient"
+        .Range("J1").Value = "studydate_1"
+        .Range("T1").Value = "studymonthofyear"
+    End With
+
+    ' 4. SALVATAGGIO CSV E APERTURA
+    nuovoPercorso = strFolder & nomeFile & "_elaborato_" & Format(Now, "yyyy-mm-dd_hhmm") & ".csv"
+    wsTemp.Copy
+    With ActiveWorkbook
+        Application.DisplayAlerts = False
+        .SaveAs Filename:=nuovoPercorso, FileFormat:=62, Local:=False
+        .Close SaveChanges:=False
+        Application.DisplayAlerts = True
+    End With
+
+    ' Verifica output a video delle virgole native
+    Workbooks.Open nuovoPercorso, Local:=False
+    Application.DisplayAlerts = False
+    wsTemp.Delete
+    Application.DisplayAlerts = True
+    Application.ScreenUpdating = True
+    MsgBox "Elaborazione Galliera completata!"
+End Sub
+\end{lstlisting}
+\end{comment}
+
+\newpage
+
+\subsection{Procedura di acquisizione dati per Modello C}
+
+\subsubsection{Acquisizione e Normalizzazione Manuale PACS}
+La trasmissione dei dati PACS relativi alle Strutture che seguono il Modello C avviene mensilmente entro i primi giorni del mese.
+\\ I file sorgente, denominati secondo lo schema \texttt{[NomeExport\_StrutB]\_anno-mese}, sono composti dai seguenti venti campi \textit{DICOM}, delimitati da carattere pipe (|):
+
+\texttt{SOPClassUID} | \texttt{SOPInstanceUID} | \texttt{StudyDate} | \texttt{SeriesDate} | \texttt{StudyTime} | \texttt{SeriesTime} | \texttt{AcquisitionTime} | \texttt{ContentTime} | \texttt{AccessionNumber} | \texttt{Modality} | \texttt{ModalitiesInStudy} | \texttt{Manufacturer} | \texttt{InstitutionName} | \texttt{StationName} | \texttt{StudyDescription} | \\ \texttt{SeriesDescription} | \texttt{ManufacturerModelName} | \texttt{PatientID} | \texttt{StudyInstanceUID} | \\ \texttt{SeriesInstanceUID} | 
+
+Questi file devono essere sottoposti alla sequenza di passaggi di seguito descritta, al fine di garantire la loro corretta inclusione all'interno del sistema:
+
+\begin{enumerate}
+    \item Importazione del file originale in Microsoft Excel tramite il percorso: \texttt{Dati} $\rightarrow$ \texttt{Da testo/csv}.
+    \item Durante la fase di anteprima dell'importazione guidata, provvedere all'impostazione esplicita del formato dei campi \texttt{SOPClassUID} e \texttt{SOPInstanceUID} come 'Testo'.
+    \item Conversione della tabella nativa in intervallo di celle classico.
+    \item Sostituzione di tutte le virgole (,) e punti e virgola (;) in spazi vuoti per evitare conflitti di parsing.
+    \item Creazione e rinominazione dei campi di mappatura originari:
+    \begin{itemize}
+        \item \texttt{studydate} $\rightarrow$ \texttt{studydate\_original}
+        \item \texttt{modality} $\rightarrow$ \texttt{modality\_original}
+    \end{itemize}
+    \item Rinominazione delle intestazioni secondo la tabella di corrispondenza (i nomi delle colonne sorgente possono variare in base al sistema PACS della struttura):
+    \begin{itemize}
+        \item \texttt{Manufacturer} $\rightarrow$ \texttt{dicommanufacturer}
+        \item \texttt{institutionName} $\rightarrow$ \texttt{aetclient}
+        \item \texttt{StationName} $\rightarrow$ \texttt{aetitle}
+        \item \texttt{AccessionNumber} $\rightarrow$ \texttt{accessnumber}
+        \item \texttt{StudyTime} $\rightarrow$ \texttt{study\_time}
+    \end{itemize}
+    \item Conversione dei valori della colonna \texttt{studydate}:
+    \begin{itemize}
+        \item Se \texttt{studydate\_original} viene interpretato come formato Data:
+            \begin{lstlisting}[language=SQL]
+-- Formato Data
+    =TESTO(@StudyDate_original;"mm/gg/aaaa") & " 12:00:00 AM"
+            \end{lstlisting}
+        \item Se \texttt{studydate\_original} viene interpretato come stringa di testo puro:
+        \begin{lstlisting}[language=SQL]
+-- Formato testo
+    =STRINGA.ESTRAI([@[StudyDate_original]];10;2) & "/" & STRINGA.ESTRAI([@[StudyDate_original]];7;2) & "/" & STRINGA.ESTRAI([@[StudyDate_original]];2;4) & " 12:00:00 AM"
+    \end{lstlisting}
+    \end{itemize}
+
+
+    \item Esecuzione delle seguenti istruzioni nella colonna \texttt{modality}:
+    \begin{itemize}
+        \item Eliminazione degli spazi vuoti a inizio e fine:
+        \begin{lstlisting}[language=SQL]
+-- Eliminazione spazi vuoti
+    modality = annulla.spazi(@modality_original)
+        \end{lstlisting}
+        \item Eliminazione delle barre \textit{(/)} a inizio e fine dei campi:
+        \begin{lstlisting}[language=SQL]
+-- Cancellazione parte iniziale e finale
+    = STRINGA.ESTRAI(@modality_original; 2; LUNGHEZZA(modality_original)-2)
+        \end{lstlisting}
+        \item Sostituzione della barra \textit{(/)} che separa le modalità con \textit{(",")}.
+        \item Inserimento delle parentesi quadre all'inizio e alla fine del valore del campo attraverso la formula:
+        \begin{lstlisting}[language=SQL]
+-- Inserimento parentesi quadre
+    = "[""" & @modality_original & """]"
+        \end{lstlisting}
+    \end{itemize}
+
+    \item Inserimento delle colonne \texttt{document\_id}, \texttt{issuer}, \texttt{pacs}, \texttt{numimages}, \texttt{cur}, \texttt{prov}, \texttt{codprov},\\ \texttt{studydayofweek}, \texttt{study\_timehourofday}, \texttt{studymonthofyear}.
+    \item Compilazione del campo \texttt{studydayofweek} attraverso la formula:
+    \begin{lstlisting}[language=SQL]
+-- Giorno della settimana:
+    studydayofweek = GIORNO.SETTIMANA([@Studydate_original];2)
+    \end{lstlisting}
+
+    \item Compilazione del campo \texttt{study\_timehourofday}:
+    \begin{itemize}
+        \item Se \texttt{StudyTime} viene interpretato come stringa di testo puro:
+            \begin{lstlisting}[language=SQL]
+-- Come testo:
+    StudyTime = SE((STRINGA.ESTRAI([@[StudyTime]];1;2))="0"; STRINGA.ESTRAI([@[StudyTime]];2;1);STRINGA.ESTRAI([@[StudyTime]];1;2))
+            \end{lstlisting}
+        \item Se \texttt{StudyTime} viene interpretato come formato Ora:
+            \begin{lstlisting}[language=SQL]
+-- Come orario:
+    StudyTime = ORA(@StudyTime)
+            \end{lstlisting}
+    \end{itemize}
+    \item Compilazione dei campi:
+        \begin{lstlisting}[language=SQL]
+-- StudyMonthOfYear
+    studymonthofyear = MESE([@Studydate_original])
+-- Document_ID
+    document_id = "[SiglaB]AnnoMese_" & (rif.riga([@[Studydate]])-1)
+        \end{lstlisting}
+
+    \item Popolazione dell'intera colonna \texttt{pacs} con il valore appropriato nel caso questo non segua la nomenclatura concordata.
+    \item Rinominazione della colonna \texttt{Studydate\_original} in \texttt{studydate\_1}.
+    \item Eliminazione dei campi: \texttt{SOPClassUID}, \texttt{SOPInstanceUID}, \texttt{SeriesDate}, \texttt{SeriesTime},\\ \texttt{AcquisitionTime}, \texttt{ContentTime}, \texttt{ModalitiesInStudy}, \texttt{SeriesDescription},\\ \texttt{ManufacturerModelName}, \texttt{SeriesInstanceUID}, \texttt{modality\_original}.
+    \item Riordino delle colonne secondo lo schema:\\ \texttt{studydate}, \texttt{document\_id}, \texttt{issuer}, \texttt{pacs}, \texttt{accessnumber}, \texttt{modality}, \texttt{numimages}, \texttt{patientid}, \texttt{studydescription}, \texttt{studydate\_1}, \texttt{study\_time}, \texttt{dicommanufacturer}, \texttt{aetitle}, \texttt{aetclient}, \texttt{cur}, \texttt{prov}, \texttt{codprov}, \texttt{studydayofweek}, \texttt{study\_timehourofday}, \texttt{studymonthofyear}, \texttt{studyinstanceuid}.
+    \item Esportazione del file in formato \texttt{.csv} prestando attenzione che il delimitatore sia la virgola.
+\end{enumerate}
+
+\newpage
+
+\subsubsection{Acquisizione e Normalizzazione Automatica PACS}
+L'automatizzazione del processo avviene tramite la funzione: \texttt{Normalizzazione\_StrutC()} \\ Questa funzione si occupa di eseguire automaticamente le istruzioni presenti nella sezione \\ ``Acquisizione e normalizzazione manuale dei PACS'' e salva i dati in un file \texttt{.csv} senza bisogno di ulteriori modifiche. Il codice integra, inoltre, un modulo dedicato alla risoluzione delle anomalie note, garantendo così l'efficacia e la corretta conversione del file finale.\\
+Per l'esecuzione della macro \texttt{Normalizzazione\_StrutC} all'interno dell'ambiente Microsoft Excel, seguire il percorso: \texttt{Visualizza} $\rightarrow$ \texttt{Macro} $\rightarrow$ \texttt{Visualizza Macro} \\
+Selezionare il file originale da elaborare tramite il prompt grafico. Il file convertito verrà successivamente salvato nella medesima cartella d'origine con la nomenclatura: \\
+    \texttt{nomefileoriginale\_anno-mese-giorno\_oraminuti.csv}.
+    
+Al termine dell'elaborazione il file normalizzato sarà strutturato nel modo seguente:
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{studydate} & \texttt{document\_id} & \texttt{issuer} & \texttt{pacs} & \texttt{accessnumber} & \texttt{modality} & \texttt{numimages} & \texttt{patientid} & \texttt{studydescription} & \texttt{studydate\_1} \\ \hline
+08/11/2026 12:00:00 AM & Doc1 & & Ist & 258-1 &"[""MR"",""SR""]" & 941 & 201802419/499 & MR Cervello & 08/11/2026 12:00:00 AM \\ \hline
+\end{tabular}%
+} 
+\label{tab:pacs_data3}
+\end{table}
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.5}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|}
+\hline
+\texttt{study\_time} & \texttt{dicommanufacturer} & \texttt{aetitle} & \texttt{aetclient} & \texttt{cur} & \texttt{prov} & \texttt{codprov} & \texttt{studydayofweek} & \texttt{study\_timehourofday} & \texttt{studymonthofyear} & \texttt{studyinstanceuid} \\ \hline
+09:10:21 & NE BRILL & NE & BRILL & & PS & 17 & 8 & 9 & 3 & 3,1.3.76.158.1 \\ \hline
+\end{tabular}%
+} 
+\caption{Tabella dei campi Dicom normalizzati (valori di esempio).}
+\label{tab:pacs_data4}
+\end{table}
+
+
+\subsubsection{Codice Normalizzazione Modello C}
+
+Di seguito è inserito il codice VBA \texttt{Normalizzazione\_StrutC()}:
+
+\begin{comment}
+\begin{lstlisting}[language=VBScript, caption={Macro Normalizzazione via ADODB Stream}]
+Sub Normalizzazione_StrutC()
+
+    Dim wbOriginale As Workbook
+    Dim wsTemp As Worksheet
+    Dim strPath As String, strFolder As String, nomeFile As String
+    Dim fd As FileDialog
+    Dim objStream As Object
+    Dim testoCompleto As String, righeGrezze() As String
+    Dim rigaCorrente As Long, j As Long, i As Long
+    Dim campi() As String
+    Dim rigaRicostruita As String
+    Dim contaPipe As Integer
+    Dim ultimaRiga As Long
+    Dim dataCella As Variant, testoOriginale As String, testoPulito As String
+    Dim log_change As String
+    
+    ' 1. SELEZIONE FILE
+    Set fd = Application.FileDialog(msoFileDialogFilePicker)
+    With fd
+        .Title = "Seleziona il file da importare"
+        If .Show = -1 Then strPath = .SelectedItems(1) Else Exit Sub
+    End With
+
+    ' Parsing percorso e nome (per il salvataggio finale)
+    strFolder = Left(strPath, InStrRev(strPath, "\"))
+    nomeFile = Mid(strPath, InStrRev(strPath, "\") + 1)
+    If InStrRev(nomeFile, ".") > 0 Then nomeFile = Left(nomeFile, InStrRev(nomeFile, ".") - 1)
+
+    Set wbOriginale = ThisWorkbook
+    Set wsTemp = wbOriginale.Sheets.Add
+    Application.ScreenUpdating = False
+
+    ' 2. IMPORTAZIONE E PULIZIA GLOBALE
+    ' salva tutto il testo del file in un unica variabile
+    Set objStream = CreateObject("ADODB.Stream")
+    objStream.Charset = "utf-8"
+    objStream.Open
+    objStream.LoadFromFile strPath
+    testoCompleto = objStream.ReadText(-1)
+    objStream.Close
+
+    ' Applichiamo la correzione per il campo che contiene à
+    testoCompleto = CorreggiCampoCentro(testoCompleto)
+
+    ' 3. ANALISI RIGHE E CONTROLLO ANOMALIE
+    righeGrezze = Split(testoCompleto, vbLf)
+    rigaCorrente = 1
+    log_change = ""
+    
+    For i = 0 To UBound(righeGrezze)
+        rigaRicostruita = Trim(righeGrezze(i))
+        
+        If Len(rigaRicostruita) > 0 Then
+            
+            ' --- CONTROLLO E RIPARAZIONE DELIMITATORI ---
+            contaPipe = Len(rigaRicostruita) - Len(Replace(rigaRicostruita, "|", ""))
+            
+            
+            If contaPipe > 20 Then
+                ' Caso A: Riparazione MEDIASTINO
+                If InStr(1, rigaRicostruita, "|ecception1 |", vbTextCompare) > 0 Then
+                    rigaRicostruita = Replace(rigaRicostruita, "|ecception1 |", " ecception1 |")
+                    Debug.Print "Riparata riga " & (i + 1) & ": rimosso pipe prima di MEDIASTINO"
+                    log_change = log_change & vbCrLf & "- Riga " & (i + 1) & ": rimosso pipe prima di MEDIASTINO"
+                    
+                ' Caso B: Riparazione Radiologia
+                ElseIf InStr(1, rigaRicostruita, "| ecception2 |", vbTextCompare) > 0 Then
+                    rigaRicostruita = Replace(rigaRicostruita, "| ecception2 |", " ecception2 |")
+                    Debug.Print "Riparata riga " & (i + 1) & ": rimosso pipe prima di Radiologia"
+                    log_change = log_change & vbCrLf & "- Riga " & (i + 1) & ": rimosso pipe prima di Radiologia"
+                    
+                ' Caso C: Errore irrisolvibile, esce come prima
+                Else
+                    Debug.Print "ERRORE CRITICO: riga " & (i + 1) & " ha " & contaPipe & " pipe e non è riparabile."
+                    Application.ScreenUpdating = True
+                    MsgBox "Rilevati troppi delimitatori alla riga " & (i + 1) & " non riparabili.", vbCritical
+                    Application.DisplayAlerts = False
+                    wsTemp.Delete
+                    Application.DisplayAlerts = True
+                    Exit Sub
+                End If
+                
+                ' Ricalcoliamo i campi dopo la riparazione
+                campi = Split(rigaRicostruita, "|")
+            Else
+                ' Se i pipe sono <= 20, procediamo normalmente
+                campi = Split(rigaRicostruita, "|")
+            End If
+            ' ------------------------------
+
+            For j = 0 To UBound(campi)
+                Dim valore As String
+                valore = Trim(campi(j))
+                valore = Replace(valore, Chr(127), "")
+                valore = Replace(valore, Chr(10), "")
+                valore = Replace(valore, Chr(13), "")
+                
+                wsTemp.Cells(rigaCorrente, j + 1).Value = valore
+            Next j
+            rigaCorrente = rigaCorrente + 1
+        End If
+    Next i
+
+  ' 3. ELABORAZIONE DATI (tutta la tua logica sulle colonne)
+    With wsTemp
+        .Cells.Replace What:=",", Replacement:=" ", LookAt:=xlPart
+        .Cells.Replace What:=";", Replacement:=" ", LookAt:=xlPart
+        .Range("E1").Value = "study_time"
+        .Range("I1").Value = "accessnumber"
+        .Range("L1").Value = "dicommanufacturer"
+        .Range("M1").Value = "aetclient"
+        .Range("N1").Value = "aetitle"
+        .Range("T:T").Delete
+        .Range("P:Q").Delete
+        .Range("K:K").Delete
+        .Range("F:H").Delete
+        .Range("D:D").Delete
+        .Range("A:B").Delete
+        
+        ultimaRiga = .Cells(.Rows.Count, "A").End(xlUp).Row
+        .Columns("B").Insert: .Range("B1").Value = "document_id"
+        .Columns("C").Insert: .Range("C1").Value = "issuer"
+        .Columns("D").Insert: .Range("D1").Value = "pacs"
+        .Range("D2:D" & ultimaRiga).Value = "GASL"
+        .Columns("G").Insert: .Range("G1").Value = "numimages"
+        .Columns("K").Insert: .Range("K1").Value = "studydate_1"
+        .Range("K2:K" & ultimaRiga).Value = .Range("A2:A" & ultimaRiga).Value
+        .Range("K2:K" & ultimaRiga).NumberFormat = "yyyy-mm-dd"
+        .Range("B2:B" & ultimaRiga).Formula = "=""Gasl"" & TEXT(K2, ""aa"") & TEXT(K2, ""mm"") & ""_"" & (ROW()-1)"
+        .Columns("N:S").Insert
+        .Range("N1").Value = "cur"
+        .Range("O1").Value = "prov"
+        .Range("P1").Value = "codprov"
+        .Range("Q1").Value = "studydayofweek"
+        .Range("R1").Value = "study_timehourofday"
+        .Range("S1").Value = "studymonthofyear"
+
+        For i = 2 To ultimaRiga
+            dataCella = .Cells(i, 11).Value
+            If IsDate(dataCella) Then
+                .Cells(i, 17).Value = Weekday(dataCella, vbMonday)
+                .Cells(i, 19).Value = Month(dataCella)
+            End If
+            .Cells(i, 18).Value = Left(.Cells(i, 5).Text, 2)
+            
+            testoOriginale = .Cells(i, 8).Value
+            testoPulito = testoOriginale
+            If Left(testoPulito, 1) = "\" Then testoPulito = Mid(testoPulito, 2)
+            If Right(testoPulito, 1) = "\" Then testoPulito = Left(testoPulito, Len(testoPulito) - 1)
+            testoPulito = Replace(testoPulito, "\", """,""")
+            .Cells(i, 8).Value = "[" & """" & testoPulito & """" & "]"
+        Next i
+
+        .Columns("J:J").Cut: .Columns("N:N").Insert Shift:=xlToRight
+        .Columns("K:K").Cut: .Columns("M:M").Insert Shift:=xlToRight
+        .Columns("I:I").Cut: .Columns("L:L").Insert Shift:=xlToRight
+        .Columns("E:E").Cut: .Columns("K:K").Insert Shift:=xlToRight
+        .Columns("H:H").Cut: .Columns("J:J").Insert Shift:=xlToRight
+        .Columns("T:T").Cut: .Columns("H:H").Insert Shift:=xlToRight
+        .Columns("F:F").Cut: .Columns("H:H").Insert Shift:=xlToRight
+        .Range("A1").Value = "studydate"
+        .Range("F1").Value = "modality"
+        .Range("H1").Value = "patientid"
+        .Range("I1").Value = "studydescription"
+        .Range("U1").Value = "studyinstanceuid"
+        .Columns("A:A").NumberFormat = "mm/dd/yyyy hh:mm:ss AM/PM"
+        .Columns("J:J").NumberFormat = "mm/dd/yyyy hh:mm:ss AM/PM"
+    End With
+
+    ' 5. SALVATAGGIO
+    Dim nuovoPercorso As String
+    nuovoPercorso = strFolder & nomeFile & "_elaborato_" & Format(Now, "yyyy-mm-dd_hhmm") & ".csv"
+    
+    ' Copia il foglio in un nuovo file temporaneo, lo salva e lo chiude
+    wsTemp.Copy
+    With ActiveWorkbook
+        Application.DisplayAlerts = False
+        .SaveAs Filename:=nuovoPercorso, FileFormat:=62, Local:=False
+        Application.DisplayAlerts = True
+    End With
+
+    ' Elimina il foglio temporaneo dal file originale delle macro
+    Application.DisplayAlerts = False
+    wsTemp.Delete
+    Application.DisplayAlerts = True
+    
+    Application.ScreenUpdating = True
+    
+    ' Preparazione del messaggio finale
+    Dim msgFinale As String
+    msgFinale = "Elaborazione completata!"
+    
+    If log_change <> "" Then
+        msgFinale = msgFinale & vbCrLf & vbCrLf & "Sono state effettuate le seguenti riparazioni:" & log_change
+    Else
+        msgFinale = msgFinale & vbCrLf & "Nessuna anomalia riscontrata."
+    End If
+
+    MsgBox msgFinale, vbInformation
+    
+    
+End Sub
+
+' Funzione di supporto per pulire il blocco di testo specifico
+Function CorreggiCampoCentro(ByVal testo As String) As String
+    Dim posInizio As Long, posFine As Long
+    Dim parteDaSostituire As String
+    
+    ' Cerchiamo il punto dove inizia il problema
+    posInizio = InStr(1, testo, "Centro di Alta Specialit", vbTextCompare)
+    
+    Do While posInizio > 0
+        ' Troviamo il primo pipe dopo l'inizio del problema
+        posFine = InStr(posInizio, testo, "|")
+        
+        If posFine > 0 Then
+            ' Estraiamo tutto il blocco sporco tra "Centro..." e "|"
+            parteDaSostituire = Mid(testo, posInizio, posFine - posInizio)
+            ' Sostituiamo quel blocco specifico con la stringa pulita
+            testo = Replace(testo, parteDaSostituire, "Centro di Alta Specialita ")
+        End If
+        
+        ' Cerca se ci sono altre occorrenze nel file
+        posInizio = InStr(posFine + 1, testo, "Centro di Alta Spec", vbTextCompare)
+    Loop
+    
+    CorreggiCampoCentro = testo
+End Function
+\end{lstlisting}
+\end{comment}
+
+\newpage
+
+
+\subsection{Aggregazione dei Dati}
+
+Successivamente all'estrazione e alla normalizzazione dei dataset mensili da tutte le sorgenti, essi devono essere combinati per generare un unico file complessivo denominato secondo lo schema \texttt{``AnnoMese''} (es. \texttt{202603.csv}) per poi essere accodati al file storico \texttt{ComplessivoAnno.csv}. \\
+Per automatizzare l'operazione, garantendo che non vi siano disallineamenti nelle colonne, si utilizza la macro \texttt{UnisciFileConVerificaCampi()}. Questo codice esegue un controllo sul nome, ordine e numero dei 21 campi \textit{Dicom} prima di convalidare l'accodamento delle righe.
+
+\begin{comment}
+\begin{lstlisting}[language=VBScript, caption={Macro di Aggregazione e Validazione dei 21 Campi DICOM}]
+Sub UnisciFileConVerificaCampi()
+    ' Nomi specifici dei 21 campi nell'ordine relazionale richiesto
+    Dim CampiRiferimento As Variant
+    CampiRiferimento = Array("studydate", "document_id", "issuer", "pacs", "accessnumber", "modality", "numimages", "patientid", "studydescription", "studydate_1", "study_time", "dicommanufacturer", "aetitle", "aetclient", "cur", "prov", "codprov", "studydayofweek", "study_timehourofday", "studymonthofyear", "studyinstanceuid")
+    
+    Dim FilesToOpen As Variant
+    Dim PrimoFile As Boolean: PrimoFile = True
+    Dim ProssimaRiga As Long: ProssimaRiga = 1
+    Dim x As Integer, i As Long, j As Integer
+    Dim FileNum As Integer, FileData As String
+    Dim Righe() As String, ColonneHeader() As String
+    Dim TargetSheet As Worksheet, NomeFileSalvataggio As Variant
+    Dim FileSaltati As String: FileSaltati = ""
+
+    ' Interfaccia di selezione multipla dei tracciati CSV
+    FilesToOpen = Application.GetOpenFilename("CSV files (*.csv), *.csv", , "Seleziona i file CSV da unire", , True)
+    If Not IsArray(FilesToOpen) Then Exit Sub
+    
+    Set TargetSheet = Worksheets.Add
+    Application.ScreenUpdating = False
+
+    For x = LBound(FilesToOpen) To UBound(FilesToOpen)
+        FileNum = FreeFile
+        Open FilesToOpen(x) For Input As #FileNum
+        FileData = Input(LOF(FileNum), FileNum)
+        Close #FileNum
+
+        Righe = Split(FileData, vbCrLf)
+        If UBound(Righe) = 0 Then Righe = Split(FileData, vbLf)
+
+        If UBound(Righe) >= 0 Then
+            ' LOGICA DI CONTROLLO CAMPI E INTEGRITA
+            Dim HeaderPulito As String
+            HeaderPulito = Righe(0)
+            HeaderPulito = Replace(Replace(HeaderPulito, vbCr, ""), vbLf, "")
+
+            ' Rimozione marcatori BOM di codifica UTF-8
+            If Left(HeaderPulito, 3) = "ï»¿" Then HeaderPulito = Mid(HeaderPulito, 4)
+
+            Do While Len(HeaderPulito) > 0 And Asc(Left(HeaderPulito, 1)) < 32
+                HeaderPulito = Mid(HeaderPulito, 2)
+            Loop
+
+            ' Split robusto flessibile sul delimitatore locale
+            If InStr(HeaderPulito, ",") > 0 Then
+                ColonneHeader = Split(HeaderPulito, ",")
+            Else
+                ColonneHeader = Split(HeaderPulito, ";")
+            End If
+
+            ' 1. Verifica del numero matematico di colonne (21 campi attesi)
+            If UBound(ColonneHeader) <> 20 Then
+                FileSaltati = FileSaltati & vbCrLf & Dir(FilesToOpen(x)) & " (Campi trovati: " & UBound(ColonneHeader) + 1 & ")"
+                GoTo SaltaFile
+            End If
+
+            ' 2. Controllo stringa per stringa del nome e dell'ordine dei campi
+            For j = 0 To 20
+                Dim CampoTrovato As String
+                CampoTrovato = Trim(LCase(ColonneHeader(j)))
+                If CampoTrovato <> LCase(CampiRiferimento(j)) Then
+                    FileSaltati = FileSaltati & vbCrLf & Dir(FilesToOpen(x)) & " (Errore campo " & j + 1 & ": trovato '" & CampoTrovato & "')"
+                    GoTo SaltaFile
+                End If
+            Next j
+
+            ' Processamento e accodamento record validati
+            For i = LBound(Righe) To UBound(Righe)
+                If Trim(Righe(i)) <> "" Then
+                    If PrimoFile Or i > 0 Then
+                        Dim RigaDaCopiare As String
+                        RigaDaCopiare = Righe(i)
+                        
+                        If PrimoFile And i = 0 Then
+                            If Left(RigaDaCopiare, 3) = "ï»¿" Then RigaDaCopiare = Mid(RigaDaCopiare, 4)
+                            Do While Len(RigaDaCopiare) > 0 And Asc(Left(RigaDaCopiare, 1)) < 32
+                                RigaDaCopiare = Mid(RigaDaCopiare, 2)
+                            Loop
+                        End If
+
+                        TargetSheet.Cells(ProssimaRiga, 1).NumberFormat = "@"
+                        TargetSheet.Cells(ProssimaRiga, 1).Value = RigaDaCopiare
+                        ProssimaRiga = ProssimaRiga + 1
+                    End If
+                End If
+            Next i
+            PrimoFile = False
+        End If
+SaltaFile:
+    Next x
+
+    ' Chiusura tracciato e formattazione a colonne nativa Excel
+    If ProssimaRiga = 1 Then
+        MsgBox "Nessun file rispetta la struttura dei 21 campi. Operazione annullata.", vbCritical
+        Application.DisplayAlerts = False: TargetSheet.Delete: Application.DisplayAlerts = True
+        Exit Sub
+    End If
+
+    Dim FormatoColonne(0 To 20) As Variant
+    For i = 0 To 20: FormatoColonne(i) = Array(i + 1, 2): Next i
+    TargetSheet.Columns(1).TextToColumns Destination:=TargetSheet.Range("A1"), DataType:=xlDelimited, Comma:=True, FieldInfo:=FormatoColonne
+    
+    Application.ScreenUpdating = True
+    If FileSaltati <> "" Then
+        MsgBox "Attenzione! Alcuni file sono stati scartati per disallineamento:" & FileSaltati, vbExclamation
+    End If
+
+    NomeFileSalvataggio = Application.GetSaveAsFilename(InitialFileName:="Unione_21_Campi.csv", FileFilter:="CSV (*.csv), *.csv")
+    If NomeFileSalvataggio <> False Then
+        TargetSheet.Move
+        ActiveWorkbook.SaveAs Filename:=NomeFileSalvataggio, FileFormat:=xlCSV, Local:=False
+        ActiveWorkbook.Close SaveChanges:=False
+        MsgBox "Processo completato con successo!", vbInformation
+    End If
+End Sub
+\end{lstlisting}
+\end{comment}
+
+\subsection{Aggiornamento File Censimento Macchinari}
+Una volta consolidati i dataset mensili combinati, è necessario procedere all'aggiornamento dell'anagrafica macchinari, integrando le informazioni fornite dai manutentori/fornitori delle apparecchiature. \\
+Questi file sono strutturati per mappare mensilmente, per ciascuna struttura sanitaria, il numero esatto di macchinari attivi suddivisi per tipologia: Tomografia Computerizzata, Risonanza Magnetica e Mammografia. \\
+Nel caso vengano segnalati collaudi o dismissioni di nuove apparecchiature, queste si considerano attive per quel mese se hanno lavorato per almeno quindici giorni, nel caso contrario il loro lavoro verrà contato solo dal mese successivo.
+Nel caso in cui non venga reperita alcuna informazione o notifica di collaudo/dismissione, il sistema assume come ipotesi che nessun cambiamento nel parco macchine sia avvenuto nel mese.
+
+\newpage
+
+% ==========================================
+% CAPITOLO 2: MODELLAZIONE POWERBI
+% ==========================================
+\section{Storage ed elaborazione dei dati via PowerBI}
+
+L'applicazione Power BI è utilizzata per la visualizzazione e l'analisi dei dati. La procedura prevede l'utilizzo di tre file alimentati dai dati estratti ed aggregati per eseguire le seguenti analisi:
+
+\subsection{Verifica Differenze Settimane}
+\label{sec:settimane}
+
+Il modello è finalizzato al monitoraggio dei record potenzialmente esclusi durante la fase di estrazione dati, eseguita tramite la piattaforma \textit{Elastic} nell'ambito della procedura C. L'obbiettivo consiste nell'identificare il raggiungimento di un plateau oltre il quale non si prevedono ulteriori afflussi massivi di dati. Tale valutazione permette di definire una soglia di confidenza che ottimizzi il timing dell'estrazione, garantendo l'integrità del set di dati e minimizzando il rischio di perdite informative importanti.
+
+\subsubsection{Vista Modello}
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.9\linewidth]{template tesi/LaTeX/en/Figure/settimananew.png}
+\end{center}
+\caption{Struttura del database per lo studio del timing corretto per le estrazioni dei dati (valori di esempio).}
+\label{fig:databasesettimana}
+\end{figure}
+
+L’architettura logica prevede il caricamento di tabelle destinate a contenere i dati estratti in un determinato intervallo temporale. Tali tabelle seguono la convenzione di denominazione: \\ \texttt{Study\_Start\_End} e risultano collegate, tramite relazioni uno-a-molti ($1 : *$), a tre distinte tabelle di dettaglio:
+
+\begin{itemize}
+    \item \texttt{Date}: Anagrafica temporale di dettaglio.
+    \item \texttt{Pacs Organizations}: Catalogazione delle sigle PACS, geolocalizzazione e strutture sanitarie associate.
+    \item \texttt{Multi Modality List}: Classificazione clinica delle prestazioni eseguite.
+\end{itemize}
+
+Tale struttura consente di confrontare accuratamente il numero di record acquisiti tra diverse date di estrazione, permettendo al contempo di filtrare e aggregare i risultati per struttura, sistema di archiviazione, tipologia diagnostica o periodo temporale.
+
+
+\subsubsection{Vista Tabella}
+Questa sezione permette di ispezionare il contenuto dei dati caricati dopo le trasformazioni effettuate in Power Query. I dati presenti in tutte le tabelle del database sono visualizzabili in questa pagina.
+Di seguito sono descritte le formule DAX necessarie per l'inserimento dei campi all'interno delle tabelle:
+
+La tabella \textbf{Date} è composta da due colonne, \texttt{\textit{Date}} e \texttt{\textit{Settimana}}, i cui valori sono stati creati tramite funzione DAX:
+\begin{lstlisting}[language=SQL]
+-- Generazione del calendario
+    Date = CALENDAR("01 Jan 2025", "31 Dec 2026")
+
+-- Estrazione del numero della settimana (Metodo 2: inizio Lunedi)
+    Settimana = WEEKNUM('Date'[Date], 2)
+\end{lstlisting}
+
+La tabella denominata \textbf{Pacs Organizations} si articola nelle colonne \textit{PACS}, contenente i codici identificativi omonimi, \textit{Struttura} e \textit{Area}, finalizzate alla corretta geolocalizzazione e attribuzione di ciascun ente sanitario.
+
+La tabella \textbf{Multi Modality List} comprende i campi \textit{multimodalità} e \textit{multimodalità codificata}. All'interno del modello sono definite specifiche misure di calcolo, tra cui una prima metrica basata su una differenza aritmetica, volta a determinare la variazione netta, in termini di incremento o decremento, dei volumi di dati rilevati tra intervalli temporali distinti. La seconda espressione è una misura aggregata che somma i risultati di diverse sottrazioni puntuali precedentemente calcolate. Ogni addendo tra parentesi quadre rappresenta la differenza di volume tra due specifiche tabelle di estrazione; la loro somma algebrica fornisce la variazione complessiva del dataset attraverso l'intero set di estrazioni considerato.
+\begin{lstlisting}[language=SQL]
+-- Differenza Aritmetica tra estrazioni
+-- [TabEstr_N] e [TabEstr_N-1] rappresentano i nomi delle tabelle di estrazione
+-- secondo il pattern aammgg_studio_inizio_fine
+Count of document_id minus Count of document_id =
+    COUNTA('[TabEstr_N]'[document_id]) - COUNTA('[TabEstr_N-1]'[document_id])
+
+-- Misura Aggregata
+Totale_differenze =
+    [Count of document_id minus Count of document_id] +
+    [Count of document_id minus Count of document_id 2] +
+    [Count of document_id minus Count of document_id 3] +
+    [Count of document_id minus Count of document_id 4] +
+    [Count of document_id minus Count of document_id 5] +
+    [Count of document_id minus Count of document_id 6]
+\end{lstlisting}
+
+Alle tabelle con i dati originali ricavati dalle estrazioni \textbf{Study Start End} vengono aggiunti i campi \texttt{giorno}, \texttt{numero\_giorno}, \texttt{settimana} e \texttt{anno} tramite le formule (sostituire \texttt{[TabEstr\_N]} con il nome effettivo della tabella):
+\begin{lstlisting}[language=SQL]
+-- Estrazione giorno da studydate
+    numero_giorno = MID('[TabEstr_N]'[studydate], 4, 2)
+-- Estrazione anno da studydate
+    anno = MID('[TabEstr_N]'[studydate], 7, 4)
+-- Estrazione della data in formato gg mm aa
+    giorno = DATE('[TabEstr_N]'[anno], '[TabEstr_N]'[studymonthofyear], '[TabEstr_N]'[numero_giorno])
+-- Estrazione del numero della settimana dell'anno a cui appartiene quella data
+    Settimana_Tabella = WEEKNUM('[TabEstr_N]'[giorno], 2)
+\end{lstlisting}
+
+\subsubsection{Vista Report}
+ Questa sezione finale rappresenta il luogo dove i dati prendono forma attraverso dashboard e tabelle interattive. Sono presenti due pagine:
+\begin{itemize}
+    \item \textbf{Analisi per Area:} Mostra il numero di dati presenti in ogni estrazione e la differenza tra le varie date. Inoltre, è possibile filtrare per modalità, settimana e data.
+    \item \textbf{Analisi per Settimana:} Permette di mostrare la differenza del numero di dati presenti in ogni estrazione e filtrare i dati in base alla modalità di interesse e la struttura di provenienza, facilitando l'individuazione di eventuali anomalie nel flusso di trasmissione dei dati.
+\end{itemize}
+
+Dall'analisi delle tabelle emerge che, tra le diverse estrazioni, i dati possono subire incrementi, decrementi o modifiche. Questo fenomeno evidenzia la complessità nell'individuare una data di estrazione ottimale. Attualmente, in assenza di ulteriori parametri di riferimento, la strategia adottata prevede di massimizzare il differimento temporale dell'estrazione, compatibilmente con le scadenze di presentazione dei dati, al fine di garantire la massima stabilizzazione del dataset.
+In figura \ref{fig:sett} si vede come varia l'andamento degli studi da un'estrazione all'altra:
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.7\linewidth]{template tesi/LaTeX/en/Figure/sett.png}
+\end{center}
+\caption{Andamento del volume di studi tra diverse estrazioni}
+\label{fig:sett}
+\end{figure}
+
+Come mostra l'analisi, nella prima settimana dal termine del mese si ha un aumento del numero di esami che tende a diminuire nel tempo, salvo anomalie. Considerando che i dati estratti si aggirano sui 100.000 studi ogni mese per il modello A e che con questa accortezza ne aggiungiamo circa lo 0.4\%, svolgere l'estrazione dei dati a partire dalla seconda settimana del mese non dovrebbe coinvolgere la perdita di una mole significativa di dati. Inoltre, i dati recuperati potrebbero non essere inerenti a nessuna delle modalità in studio, riducendo ancora di più la perdita di informazioni.
+
+
+\newpage
+
+\subsection{Verifica Nuove Modalità}
+Il file ha il compito di monitorare le entrate delle modalità \textit{Dicom}, intercettando sigle non ancora codificate nel \textit{Glossario multimodalità}.
+
+\subsubsection{Vista Modello}
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.9\linewidth]{template tesi/LaTeX/en/Figure/imagetipo.png}
+\end{center}
+\caption{Struttura del database per lo studio delle multi-modalità (valori di esempio).}
+\label{fig:databasemodalita}
+\end{figure}
+
+
+Il nucleo principale del modello è la tabella \textbf{DB\_Study}, a questa sono collegate direttamente quattro tabelle con relazioni Uno-a-Molti, dove \textbf{DB\_Study} rappresenta il lato 'molti'.
+
+\begin{itemize}
+    \item \textbf{Date}: Gestisce la dimensione temporale dei dati.
+    \item \textbf{Pacs\_maps}: Fornisce la contestualizzazione geografica e strutturale. Contiene i dati relativi alle sedi, i codici PACS, le città e le coordinate geografiche (Latitudine/Longitudine) necessarie per le visualizzazioni su mappa.
+    \item \textbf{Multi Modality List}: Definisce le categorie cliniche e stabilisce quali modalità includere nell'analisi e come codificarle, escludendo ciò che non è pertinente.
+    \item \textbf{rows\_to\_exclude}: Lista di record storici da escludere definitivamente.
+\end{itemize}
+
+
+Per arricchire l'analisi, il modello si estende ulteriormente con le tabelle:
+\begin{itemize}
+  \item \textbf{ModalityGlossary}: Dizionario tecnico che mappa l'estensione testuale (es. Risonanza Magnetica) alla sigla contratta (\texttt{MR}). Viene collegata con relazione $1:N$ alla tabella \textbf{Multi Modality List} e alla tabella \textbf{Company Machine History}.
+    \item \textbf{Company Machine History}: Contiene il numero di macchinari attivi (divisi per tipologia TC, MR, MG) per ogni struttura, su base mensile. È collegata con relazione N:1 alla tabella \textbf{pacs\_maps} e alla tabella \textbf{ModalityGlossary}.
+    \item \textbf{Current Year Study}: Contiene tutti i dati dell'anno di riferimento.
+    \item \textbf{Export Independent Structure}: Contiene i dati relativi alle prestazioni delle strutture indipendenti che non utilizzano il VNA. 
+\end{itemize}
+
+Le tabelle \textbf{Current Year Study} e \textbf{Export Independent Structure} non hanno necessità di essere relazionate al resto poichè i loro dati vengono integrati alla tabella principale \textbf{DB\_Study}, per cui le relazioni verranno automaticamente attuate anche su di loro.
+
+
+
+\subsubsection{Vista Tabella}
+Di seguito vengono descritte le logiche e le formule DAX applicate per la valorizzazione delle colonne all'interno del modello dati.\\
+Nella tabella denominata \textbf{[Multi Modality List]}, la colonna \textit{Modalità codificata} ospita la codifica delle modalità rilevate nella colonna \textit{modality}. Tale processo di codifica viene eseguito mediante l'utilizzo del \textit{Glossario Multimodalità}. \\
+Successivamente la colonna \textit{Macro\_Categoria\_Mod} viene valorizzata tramite un'apposita formula DAX volta a classificare i record in base al valore assunto dalla colonna \textit{Modalità codificata}. Nello specifico, qualora il campo contenga un solo carattere, si ipotizza la presenza di un potenziale errore e viene inserito il valore ``Dubbio''. Se invece la colonna \textit{Modalità codificata} presenta la stringa ``\textasciitilde?'', ciò indica una condizione di multimodalità per la quale non è possibile risalire al macchinario effettivo dello studio; in questo caso viene registrato il valore ``Multi-macchina''. Qualora sia presente il termine ``escludi'', la colonna viene valorizzata come ``da escludere''. Infine, al non verificarsi di alcuna delle condizioni precedenti, viene attribuito il valore ``Macchina singola''.
+
+\begin{lstlisting}[language=SQL]
+-- Classificazione della complessita tecnologica dello studio
+-- Sostituire [TabListaMultimodalita] con il nome effettivo della tabella
+Macro_categoria_MOD =
+    IF(LEN('[TabListaMultimodalita]'[Modalita codificata]) == 1, "Dubbio",
+    IF(CONTAINSSTRING('[TabListaMultimodalita]'[Modalita codificata], "~?"), "Multi-macchina",
+    IF(CONTAINSSTRING('[TabListaMultimodalita]'[Modalita codificata], "escludi"), "da escludere",
+    "Macchina singola")))
+\end{lstlisting}
+
+All'interno della colonna \textit{Column}, viene applicata la formula DAX per fare in modo che, qualora nella colonna \textit{modality} venga rilevata la stringa ``MG+'', la medesima riga della colonna \textit{Column} assumerà il valore ``MG+''. In caso contrario, replicherà il valore originariamente contenuto nella colonna \textit{Modalità codificata}.
+
+\begin{lstlisting}[language=SQL]
+-- Forzatura della modalita per esami speciali di screening mammografico
+Column =
+    SWITCH(TRUE(),
+    CONTAINSSTRING('[TabListaMultimodalita]'[modality], "MG+"), "MG+",
+    '[TabListaMultimodalita]'[Modalita codificata])
+\end{lstlisting}
+
+I valori nella colonna \textit{Nome\_Macchina} sono generati a partire dalle sigle presenti nelle righe della colonna \textit{modalità codificata}:
+\begin{lstlisting}[language=SQL]
+-- Generazione del nome esteso dell'apparecchiatura
+    Nome_macchina =
+    SWITCH('[TabListaMultimodalita]'[Modalita codificata],
+    "RX", "Radiologia",
+    "MG", "Mammografo",
+    "MG+", "Mammografo",
+    "MR", "Risonanza Magnetica",
+    "CT", "Tomografo computerizzato",
+    "Altro")
+\end{lstlisting}
+
+\newpage
+
+All'interno della tabella \textbf{DB\_Study} sono inserite le seguenti colonne:
+\begin{lstlisting}[language=SQL]
+-- Dimensione temporale
+    anno = MID(DB_Studi[studydate], 7, 4)
+    numero_giorno = MID(DB_Studi[studydate], 4, 2)
+    giorno = DATE(DB_Studi[anno], DB_Studi[studymonthofyear], DB_Studi[numero_giorno])
+
+-- Campi per il confronto tra strutture
+    grafico_confronta_struttura = COMBINEVALUES(" ", DB_Studi[Struttura], DB_Studi[anno])
+    grafico_confronta_area = COMBINEVALUES(" ", DB_Studi[area_struttura], DB_Studi[anno])
+
+-- Formattazione calendario Date
+    Month = FORMAT('Date'[Date], "mm MMM")
+    Nsett = WEEKNUM('Date'[Date], 2)
+    Year = 'Date'[Date].[Year]
+\end{lstlisting}
+
+La strutturazione gerarchica delle strutture sanitarie e la discriminazione tra presidi appartenenti alla medesima sigla PACS viene calcolata come segue:
+\begin{itemize}
+    \item Nella colonna \textit{area\_struttura}, si analizzano i campi \texttt{dicommanufacturer} e \texttt{aetclient} per distinguere strutture che condividono la stessa sigla PACS. Se il produttore nel campo \textit{dicommanufacturer} contiene una stringa identificativa specifica (da configurare per ciascun contesto), viene assegnata l'etichetta corrispondente. Se il campo del produttore è vuoto, si controlla la colonna \textit{aetclient}. In tutti gli altri casi si assegna l'etichetta della struttura principale. Se il dato non proviene da quella sigla PACS, il codice utilizza la funzione SWITCH per mappare rapidamente le altre sigle alla struttura corrispondente.
+    \begin{lstlisting}[language=SQL]
+-- Mappatura struttura
+-- Adattare i valori di PACS e le etichette al contesto specifico
+area_struttura =
+    IF(DB_Studi[pacs] = "[SIGLA_PACS_CONDIVISA]",
+        IF(CONTAINSSTRING(DB_Studi[dicommanufacturer], "[stringa_id]"), "[STRUTTURA_X]",
+            IF(DB_Studi[dicommanufacturer] = "",
+                IF(CONTAINSSTRINGEXACT(DB_Studi[aetclient], "[stringa_id]"), "[STRUTTURA_X]", "[STRUTTURA_PRINCIPALE]"),
+                "[STRUTTURA_PRINCIPALE]"
+            )
+        ),
+        SWITCH(DB_Studi[pacs],
+            "[SIGLA_A]", "[STRUTTURA_A]",
+            "[SIGLA_B]", "[STRUTTURA_B]",
+            "[SIGLA_C]", "[STRUTTURA_C]",
+            "ALTRO"
+        )
+    )
+    \end{lstlisting}
+    \item I valori nella colonna \textit{Raggruppamento} vengono inseriti raggruppando le singole strutture in macrocategorie più ampie, creando una gerarchia per distinguere tra strutture territoriali e strutture ospedaliere.
+    \begin{lstlisting}[language=SQL]
+-- Adattare i valori al contesto specifico
+Raggruppamento =
+    SWITCH(DB_Studi[area_struttura],
+        "[STRUTTURA_T1]", "[AGGREGATORE_TERRITORIALE]",
+        "[STRUTTURA_T2]", "[AGGREGATORE_TERRITORIALE]",
+        "[STRUTTURA_O1]", "[AGGREGATORE_OSPEDALIERO]",
+        "[STRUTTURA_O2]", "[AGGREGATORE_OSPEDALIERO]",
+        "[STRUTTURA_I]"
+    )
+    \end{lstlisting}
+\end{itemize}
+
+
+
+Per pulire il dataset dai record di test:
+\begin{lstlisting}[language=SQL]
+Cerca_prova =
+    IF(
+        CONTAINSSTRING(DB_Studi[accessnumber], "prova") ||
+        CONTAINSSTRING(DB_Studi[aetitle], "prova") ||
+        CONTAINSSTRING(DB_Studi[cur], "prova") ||
+        CONTAINSSTRING(DB_Studi[dicommanufacturer], "prova") ||
+        CONTAINSSTRING(DB_Studi[issuer], "prova") ||
+        CONTAINSSTRING(DB_Studi[patientid], "prova") ||
+        CONTAINSSTRING(DB_Studi[prov], "prova") ||
+        CONTAINSSTRING(DB_Studi[studydescription], "prova"),
+        "prova",
+        BLANK()
+    )
+\end{lstlisting}
+
+Per mappare correttamente le prestazioni di mammografia registrate con metadati generici e forzare la corretta categoria diagnostica, si applica la metrica \textit{multimodalità\_new}. In questo modo le prestazioni di mammografia codificate precedentemente come tomografia o raggi X vengono codificate con la sigla MG+.
+\begin{lstlisting}[language=SQL]
+Multimodalita_new =
+    SWITCH(TRUE(),
+        AND(CONTAINSSTRING(DB_Studi[modality], "ot"), CONTAINSSTRING(DB_Studi[studydescription], "Densitometria")), SUBSTITUTE(DB_Studi[modality], "OT", "MX"),
+        AND(CONTAINSSTRING(DB_Studi[modality], "ct"), CONTAINSSTRING(DB_Studi[studydescription], "Mammogra")), SUBSTITUTE(DB_Studi[modality], "MG", "MG+"),
+        AND(CONTAINSSTRING(DB_Studi[modality], "ot"), CONTAINSSTRING(DB_Studi[studydescription], "Mammogra")), SUBSTITUTE(DB_Studi[modality], "MG", "MG+"),
+        DB_Studi[modality]
+    )
+\end{lstlisting}
+I record dell'anno corrente, della tabella \textbf{Current Year Study}, e i dati derivanti dai file inviati dalla Struttura B, della tabella \textbf{Export Independent Study}, vengono iniettati direttamente in Power Query tramite le istruzioni:
+
+
+\begin{lstlisting}[language=SQL]
+= Table.Combine({#"Changed Type", Totale_Studi_Anno})
+= Table.Combine({#"Changed Type", Totale_Studi_Anno, #"ExportPacs_StrutB"})
+\end{lstlisting}
+
+\subsubsection{Vista Report}
+Il report si sviluppa su tre pagine, vincolate da filtri di pagina che forzano: l'esclusione di record antecedenti alla data di avvio del monitoraggio, l'esclusione di specifici record e l'eliminazione di log dove \texttt{Cerca\_prova = "prova"}.
+\begin{itemize}
+    \item \textbf{Pagina 1:} Conteggio delle nuove modalità, con annesse le loro sigle e date di trasmissione.
+    \item \textbf{Pagina 2:} Visione delle multimodalità associate ai rispettivi \texttt{document\_id}.
+    \item \textbf{Pagina 3:} Vista di dettaglio dei record associati alle nuove combinazioni.
+\end{itemize}
+
+
+\newpage
+
+\subsubsection{Procedura di Aggiornamento Mensile}
+In seguito all'aggiornamento del file \textbf{DB\_Study}, qualora l'operatore riscontri nuove occorrenze visualizzabili nella sezione \textit{Vista Report} in Pagina 1, è necessario procedere all'esportazione del vettore \textit{multimodality\_new} in Excel. Successivamente, si dovrà associare la corretta codifica applicando le regole definite nel \textit{Glossario Multimodalità}, e re-inserire il foglio come sorgente del modello PowerBI prima di eseguire un refresh completo.
+
+\subsubsection{Glossario Multi-Modalità}
+\label{chap:glossario}
+La codifica delle nuove modalità segue le seguenti regole:
+\begin{enumerate}
+    \item Le modalità dominanti rappresentano uno studio associabile solamente a un macchinario diagnostico; nella tabella non sono contrassegnate con una x.
+    \item Le modalità non dominanti non influiscono sulla decisione del tipo di studio fatto dal macchinario a cui appartiene la sigla della modalità. Sono contrassegnate da una x.
+    \item Se una modalità ha più campi e questi sono dominanti, non è possibile risalire alla vera natura dell'esame eseguito e nella codifica viene inserito ``?'' prima delle sigle delle modalità dominanti.
+    \item Se una modalità ha un campo dominante e più campi non dominanti, la natura dello studio viene associata a quello dominante.
+    \item Qualora lo studio presenti una modalità la cui natura non sia determinabile, viene inserito il valore \textit{escludi}.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\renewcommand{\arraystretch}{1.6}
+
+\begin{tabular}{| >{\centering\arraybackslash}m{2.5cm} | >{\centering\arraybackslash}m{4.5cm} | >{\centering\arraybackslash}m{8cm} |}
+\hline
+\textbf{Modalità} & \textbf{Descrittivo modalità \newline DICOM} & \textbf{Modalità incluse nel conteggio studi \newline se presente ``modalità dominante''} \\
+\hline
+MG & Mammografia & \\
+\hline
+SR & Report strutturato \newline (``SR Document'') & \textbf{X} \\
+\hline
+\end{tabular}
+
+\caption{Glossario Multi-modalità (valori di esempio).}\label{tab:glossario}
+\end{table}
+
+\newpage
+
+\subsection{Studi per Tipologia}
+Questo modello è finalizzato alla sintesi dei dati, simulando l'interfaccia grafica finale presente nel \textit{Cruscotto}.
+
+\subsubsection{Vista Modello e Vista Tabella}
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.9\linewidth]{template tesi/LaTeX/en/Figure/imagetipo.png}
+\end{center}
+\caption{Struttura del database per lo studio basato sulla tipologia di macchinario (valori di esempio).}
+\label{fig:databasetipo}
+\end{figure}
+
+L'architettura del database ricalca fedelmente le relazioni e le formule DAX definite nel capitolo precedente.
+
+
+\subsubsection{Vista Report}
+Il report si articola su tredici pagine specifiche a singole analisi:
+\begin{enumerate}
+    \item \textbf{Tabella Distribuzione Oraria:} Griglia di incrocio tra fasce orarie e giorni della settimana (Lun-Dom) del numero assoluto di esami.
+    \item \textbf{Dettaglio Righe Studi:} Vista tabellare granulare del record completo con filtri multi-selezione.
+    \item \textbf{Tabella Distribuzione:} Vista della distribuzione oraria condizionata da una mappa di calore gradiente dal Rosso (minima densità produttiva) al Verde (massimo rendimento).
+    \item \textbf{Andamento per Struttura:} Trend temporale e volumi calcolati sul conteggio distinto di \texttt{document\_id}.
+    \item \textbf{Percentuale Modalità (Validazione Modello):} Grafico di monitoraggio dell'integrità dell'analisi. \textit{Regola di confidenza sul dato:} Se il volume complessivo delle modalità escluse o non identificate risulta inferiore alla soglia definita (es. 0.2\% del dato globale memorizzato), l'analisi statistica complessiva viene considerata integra e non compromessa.
+    \item \textbf{Andamento per Modalità:} Trend d'uso mensile suddiviso per le diverse strutture della rete.
+    \item \textbf{Dettaglio per Macchina:} Profilazione dell'efficienza e calcolo dell'utilizzo della singola apparecchiatura estratta dal campo \texttt{dicommanufacturer}.
+    \item \textbf{Andamento per Struttura (v2):} Istogramma basato sul volume di esami svolti dalle singole strutture. Il formato di colori rispetta la palette utilizzata per la presentazione finale.
+    \item \textbf{Confronto Strutture su Anni:} Confronto annuale sull'andamento della produzione.
+    \item \textbf{Confronto Tabelle tra Anni:} Analisi di scostamento della distribuzione oraria e dei volumi d'esame totali tra due annualità specifiche.
+    \item \textbf{Andamento Distribuzione PACS:} Visione dell'andamento nell'utilizzo dei PACS in base alla struttura e per macchinario accoppiando i campi \texttt{aetclient} e \texttt{dicommanufacturer}.
+    \item \textbf{Conteggio Duplicati studyinstanceuid:} Permette la ricerca di record duplicati nel database.
+    \item \textbf{Dettaglio per Macchina v2:} Analisi per quantificare quanti studi sfruttano l'accoppiata univoca \texttt{dicommanufacturer} e \texttt{aetclient}.
+\end{enumerate}
+
+\section{Cruscotto}
+In questa sezione viene descritta l'architettura del Cruscotto, questo strumento permette la visualizzazione dei risultati in tabelle di sintesi che verranno utilizzate per la creazione delle presentazioni da fornire al personale incaricato di rendere decisioni sull'ottimizzazione delle risorse sanitarie.
+
+\subsection{Struttura Interna}
+Il cruscotto è un'interfaccia grafica basata sul software Microsoft PowerBI basato sui dati formattati e rielaborati tramite le sezioni fino ad ora descritte.
+I file che popolano il database interno e vanno mensilmente aggiornati sono:
+\begin{itemize}[label=-]
+    \item "Company Machine History": contiene lo storico delle macchine attive e dismesse per ogni azienda.
+    \item "rows\_toexclude": contiene le righe da escludere.
+    \item "pacs\_maps": contiene le informazioni di geolocalizzazione di ogni azienda analizzata.
+    \item "Precedent Years Study": contiene gli stufi di tutte le aziende effettuati durante gli anni precedenti a quello in corso.
+    \item "ModalityGlossary": contiene la codifica delle sigle dei macchinari di risonanza magnetica, mammografia e tomografia.
+    \item "Current Year Study": contiene gli studi di tutte le aziende nell'anno corrente.
+\end{itemize}
+
+
+\subsection{Definizione delle metriche}
+Al fine di monitorare l'utilizzo e l'efficienza delle apparecchiature diagnostiche all'interno della rete sanitaria, sono state definite tre metriche fondamentali: la Distribuzione Oraria Assoluta, l'Indice di Saturazione Relativo e la Produzione per Macchina (reale e ideale). Ogni metrica è applicata a un unica modalità (MR,MG,TC).
+Le metriche di seguito riportate sono state implementate su PowerBI con il linguaggio DAX, in modo da fornire un interfaccia grafica dinamica ed efficace.
+
+\subsubsection{Distribuzione Settimanale degli Esami (Valori Assoluti)}
+La matrice di distribuzione oraria mappa il volume assoluto di esami eseguiti su base settimanale. 
+Sia $E_{h,g}$ il numero di esami eseguiti nella fascia oraria $h$ (riga) del giorno della settimana $g$ (colonna).
+
+\begin{itemize}
+    \item \textbf{Totale per fascia oraria ($T_h$):} Somma degli esami eseguiti nella stessa ora $h$ lungo tutti i giorni della settimana $G$.
+    $$T_h = \sum_{g \in G} E_{h,g}$$
+    
+    \item \textbf{Totale per giorno ($T_g$):} Somma degli esami eseguiti nello stesso giorno $g$ lungo tutte le fasce orarie $H$.
+    $$T_g = \sum_{h \in H} E_{h,g}$$
+    
+    \item \textbf{Volume Totale degli Esami ($E_{tot}$):} Rappresenta la totalità degli esami eseguiti nel periodo.
+    $$E_{tot} = \sum_{h \in H} \sum_{g \in G} E_{h,g}$$
+\end{itemize}
+
+Le rispettive incidenze percentuali ($\%_{hor}$ e $\%_{ver}$) sono calcolate rapportando i totali di riga o colonna al valore globale $E_{tot}$.
+
+\subsubsection{Indice di Saturazione Relativa}
+L'Indice di Saturazione valuta l'efficienza di utilizzo di un macchinario rapportando la produttività di ogni cella al picco massimo di efficienza registrato nella rete per quella specifica tipologia di apparecchiatura.
+
+Sia $E_{max} = \max_{h,g}(E_{h,g})$ il valore della cella a massima produttività (identificato come il 100\% di saturazione). 
+\begin{itemize}
+    \item \textbf{Saturazione della singola cella ($S_{h,g}$):} 
+    $$S_{h,g} = \frac{E_{h,g}}{E_{max}} \times 100$$
+    
+    \item \textbf{Indice di Saturazione Medio ($IS_{medio}$):} Rappresenta il parametro fondamentale per l'analisi di efficienza della struttura e si ottiene calcolando la media aritmetica di tutti i valori di saturazione $S_{h,g}$ all'interno della matrice di dimensione $H \times G$.
+    $$IS_{medio} = \frac{1}{|H| \cdot |G|} \sum_{h \in H} \sum_{g \in G} S_{h,g}$$
+\end{itemize}
+
+Gli indici medi vengono aggregati e confrontati anche su specifiche finestre temporali (es. h24, Mattino [7:00-13:00], Pomeriggio [13:00-19:00], Altre ore [19:00-7:00]) sia per i giorni feriali (Lunedì-Venerdì) che festivi (Sabato-Domenica), calcolando il Delta in punti percentuali (pp) rispetto all'anno precedente:
+$$\Delta pp = IS_{medio}(\text{Anno } N) - IS_{medio}(\text{Anno } N-1)$$
+
+\subsubsection{Capacità Produttiva e Rendimento per Macchina}
+Per misurare la resa e la capacità delle strutture si distinguono due metriche di produzione:
+
+\subsubsection{Produzione Reale per Macchina}
+Misura il rendimento medio di ogni unità tecnologica in dotazione a una specifica struttura.
+$$\text{Produzione per Macchina} = \frac{\text{Produzione Totale di Esami}}{\text{Numero di Apparecchiature in Dotazione}}$$
+
+Il confronto temporale viene espresso tramite i relativi delta assoluti di volume ($\Delta \text{Prod}$), di parco macchine ($\Delta \text{Mac}$) e di rendimento per unità ($\Delta \text{P/M}$).
+
+\subsubsection{Modello di Produzione Ideale (Scenario Teorico)}
+Qualora non siano disponibili dati storici di confronto, viene applicato un modello predittivo basato su uno scenario di produttività ideale, che stima il potenziale di crescita della struttura simulando il massimo rendimento registrato nella struttura o nella rete sanitaria.
+
+Sia $P_{max}$ il valore massimo di \textit{Produzione per Macchina} riscontrato tra tutte le strutture della rete nel periodo di riferimento.
+\begin{itemize}
+    \item \textbf{Produzione Esami Teorica (Con Max):}
+    $$\text{Produzione Ideale} = P_{max} \times \text{Numero di Apparecchiature in Dotazione}$$
+    
+    \item \textbf{Delta di Produzione Assoluto:} lo scostamento tra la produzione reale ($P_{reale}$) e quella teorica.
+    $$\Delta \text{Prod}_{assoluto} = \text{Produzione Ideale} - P_{reale}$$
+    
+    \item \textbf{Delta di Produzione Percentuale:} lo scostamento relativo rispetto al valore reale.
+    $$\% \Delta \text{Prod} = \frac{\Delta \text{Prod}_{assoluto}}{P_{reale}} \times 100$$
+\end{itemize}
+
+
+\subsection{Interfaccia Grafica}
+L'interfaccia grafica sviluppata viene condivisa all'interno della rete aziendale in modo privato e sicuro attraverso un'architettura di Reverse Proxy.
+La divisione incaricata ha configurato un sistema di reindirizzamento che permette l'accesso dall'esterno ai soli utenti preventivamente autorizzati. Non è necessario inserire manualmente le proprie credenziali perché il proxy riconosce automaticamente l'identità del dipendente tramite il login già effettuato sul PC aziendale, ma l'effettivo accesso all'interfaccia è subordinato a un'abilitazione esplicita da parte dei responsabili o degli amministratori di sistema.
+
+Quando si esegue l'accesso al sistema l'interfaccia è strutturata in modo tale che la prma pagina che si vede sia la \textit{Home}. In questa pagina sono presenti di due pulsanti che agevolano la navigazione, permettendo di scorrere rapidamente la barra del menù per individuare le sezioni di interesse:
+
+\begin{enumerate}
+    \item \textbf{Utilizzo macchinari:}
+    \begin{itemize}[label=-]
+        \item \textit{1\_Tabella distribuzione esami:} presenta due tabelle dedicate alla distribuzione degli esami, strutturate rispettivamente per giorno della settimana e per fascia oraria. La prima tabella riporta i dati espressi in valore assoluto mentre la seconda illustra la distribuzione percentuale degli esami rispetto al picco massimo registrato nel periodo. La presenza dei filtri: Modalità, Azienda e Mese permette di svolgere un'analisi più mirata.
+        \item \textit{2\_Indice(\%) di saturazione}: rappresenta l'indice di saturazione dal Lunedì alla Domenica nell'arco delle ventiquattro ore con i relativi filtri per Modalità e Mese.
+        \item \textit{3\_Indice(\%) LUN - VEN}: mostra l'indice di saturazione dal Lunedì al Venerdì di tutte le ventiquattro ore e la suddivisione per il mattino, pomeriggio e il resto del giorno con i relativi filtri per Modalità e Mese.
+        \item \textit{4\_Indice(\%) SAB - DOM}: mostra l'indice di saturazione dal Sabato alla Domenica di tutte le ventiquattro ore e la suddivisione per il mattino, pomeriggio e il resto del giorno con i relativi filtri per Modalità e Mese.
+        \item \textit{5\_Produzione esami}: sintesi in cui le righe elencano le organizzazioni sanitarie e il dato nella sua totalità. Le colonne riportano la produzione totale di esami, il numero medio delle macchine, la produzione per macchina e il delta di produzione. Sono presenti i filtri su Modalità, Mese e Anno.
+        \item \textit{6\_Produzione esami con ipotesi massimo}: mostra il potenziale produttivo di ogni ente qualora operasse come il primo in classifica.  Sono presenti i filtri su Modalità, Mese e Anno.
+        \item \textit{7\_Produzione esami per mese}: sintetizza il numero di esami eseguiti da ogni ente in totale e per ogni mese dell'anno selezionato tramite filtro.
+        \item \textit{8A\_Grafico Produzione Aree}: rappresenta un grafico a linee della distribuzione degli esami di tutti gli enti filtrato per Modalità, Ente ed Anno.
+        \item \textit{8A\_Grafico Produzione Aziende}: rappresenta un grafico a linee della distribuzione degli esami delle aziende filtrato per Modalità, Azienda, ed Anno.
+    \end{itemize}
+        \item \textbf{Utilizzo macchinari - confronto anni}
+    \begin{itemize}[label=-]
+            \item \textit{1\_Indice(\%) Di Saturazione: RM, TC, MG}: mostra il confronto biennale dell'indice di saturazione degli enti, dal Lunedì alla Domedinica nelle ventiquattro ore, con filtro sulla Modalità e sul Mese. 
+            \item \textit{2\_Produzione Esami Confronto}: mostra il confronto biennale e la variazione della produzione di esami, con filtri sulla Modalità e Mese.
+            \item \textit{3\_Indice(\%) di saturazione LUN - DOM H24}: rappresenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{4\_Tabella distribuzione esami\_confronto}:  presenta due tabelle dedicate alla distribuzione degli esami, strutturate rispettivamente per giorno della settimana e per fascia oraria. I dati sono riportati in valore assoluto e fanno riferimento al primo e al secondo anno selezionato, con applicazione dei filtri relativi a Modalità, Azienda e Mese.
+            \item \textit{5\_Tabelle Distribuzione esami(\%)\_confronto}: presenta due tabelle, dedicate alla distribuzione percentuale degli esami rispetto al picco massimo registrato nel periodo. Le tabelle fanno riferimento al primo e al secondo anno selezionato, con applicazione dei filtri relativi a Modalità, Azienda e Mese.
+            \item \textit{6\_Produzione Esami per mese confronto}: presenta il confronto mese per mese tra due anni della produzione di esami con filtri su Modalità e Mese.
+            \item \textit{7\_Grafico Produzione Aziende Confronto}: rappresenta un grafico a linee della distribuzione degli esami delle aziende filtrato per Modalità con vista su due anni. 
+            \item \textit{8\_Indice(\%) di saturazione LUN - VEN H24}: rappresenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{9\_Indice(\%) di saturazione LUN / VEN 7-13}: mostra il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{10\_Indice(\%)di saturazione LUN / VEN 13-19}: presenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{11\_Indice(\%)di saturazione LUN / VEN 19-7}: rappresenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{12\_Indice(\%)di saturazione SAB - DOM H24}: mostra il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{13\_Indice(\%)di saturazione SAB / DOM 7-13}: presenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{14\_Indice(\%)di saturazione SAB / DOM 13-19}: mostra il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            \item \textit{15\_Indice(\%)di saturazione SAB / DOM 19-7}: rappresenta il confronto tra due anni dell'indice di saturazione di tutti gli enti con filtro sulla Modalità e Mese.
+            
+    \end{itemize}
+\end{enumerate}
+
+
+
+
+\section{Automazione PowerPoint per Slide di Classifica Grafica}
+Al termine dell'elaborazione numerica dei dati in PowerBI, per generare automaticamente i marcatori grafici delle classifiche da esportare nelle presentazioni, viene eseguita la macro VBA \texttt{Classifica\_automatica()}. Questa acquisisce i dati numerici calcolati dal blocco appunti, computa un ranking competitivo (assegnando l'ultimo rango ai valori nulli) e renderizza sulle slide dei cerchi colorati con numerazione interna del rank.
+
+

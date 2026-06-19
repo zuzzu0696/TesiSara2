@@ -1,0 +1,278 @@
+\chapter{Standard tecnologici e il flusso informativo in radiologia:  DICOM/ HL7/ FHIR } 
+\label{chap:let}
+
+Per consentire una corretta comprensione del contesto operativo in cui si sviluppa il lavoro proposto, il Capitolo \ref{chap:let} è dedicato alla trattazione approfondita degli standard di comunicazione, interoperabilità e archiviazione su cui si fonda l'intero ecosistema informatico sanitario. Nello specifico, verranno analizzati i protocolli \textit{Health Level 7} (HL7) con la sua evoluzione \textit{Fast Healthcare Interoperability Resources} (FHIR), e lo standard \textit{Digital Imaging and Communications in Medicine} (DICOM). 
+
+La comprensione di tali standard risulta fondamentale per mappare i flussi di dati all'interno di un sistema integrato di gestione ospedaliera (\textit{Hospital Information System} - HIS e \textit{Radiology Information System} - RIS). Infine, il capitolo prenderà in esame il quadro normativo di riferimento, delineando le pratiche e i protocolli di sicurezza necessari a garantire la piena conformità al Regolamento Generale sulla Protezione dei Dati (GDPR, Regolamento UE 2016/679) nelle attività di elaborazione e riutilizzo dei metadati clinico-assistenziali. 
+
+\section{Digital Imaging and Communications in Medicine}
+
+Il protocollo DICOM, sviluppato a partire dalla fine degli anni '80 dall'ACR (\textit{American College of Radiology}) e dal NEMA (\textit{National Electrical Manufacturers Association}), costituisce lo standard globale per la rappresentazione, la trasmissione e l'archiviazione delle immagini medicali e dei metadati correlati nei sistemi di diagnostica per immagini \cite{powerpointdicom}.
+
+Ogni immagine prodotta da uno scanner viene inserita in un file DICOM, questo file non contiene esclusivamente la matrice di pixel dell'immagine, ma include un'intestazione strutturata (\textit{header}) composta da una sequenza di attributi informativi detti \textit{tag}. Tali tag codificano in modo standardizzato i dati demografici del paziente, i parametri fisici e tecnici di acquisizione dell'esame e le variabili temporali di ogni fase della procedura clinica. Nel modello esiste una gerarchia fissa:
+
+$\text{Patient} \longrightarrow \text{Study} \longrightarrow \text{Series} \longrightarrow \text{Instances}$
+
+La logica di collegamento si articola secondo le seguenti regole di cardinalità:
+\begin{itemize}
+    \item \textbf{Patient:} Identifica il paziente , il quale può essere associato a molteplici studi nel corso del tempo.
+    \item \textbf{Study:} Identifica una specifica sessione d'esame diagnostico. Un singolo studio può contenere una o più serie.
+    \item \textbf{Series:} All'interno di uno studio, possono esserci molteplici serie. Ogni serie può essere generata da una singola modalità diagnostica su uno specifico macchinario.
+    \item \textbf{Instances:} Rappresentano i singoli file che compongono la serie.
+\end{itemize}
+
+\subsection{Service-Object Pair}
+Nello standard DICOM, per il corretto funzionamento di ogni operazione è richiesta l'unione di due elementi: l'oggetto e l'azione da compiere su di esso. L'unione dei due elementi è rappresentata dal Service-Object Pair (SOP), l'oggetto ovvero l'Information Object Definition (IOD) è il contenitore dei dati clinici, mentre il comando è definito dal Dicom Information Message Service Element (DIMSE) o dal DICOMweb\cite{dicomlibrary}.
+Lo standard distingue tra SOP Class, che specifica quale comando deve essere applicato a uno specifico oggetto (archivia immagine TC), e tra SOP Instance, l'istanza specifica della SOP Class (una singola immagine TC durante un determinato esame) \cite{dicomlibrary}.
+
+\subsection{Sintassi DICOM} 
+Il DICOM prevede una sintassi molto strutturata per garantire l'interoperabilità tra sistemi. 
+Ogni oggetto IOD è costituito da un insieme di attributi, i quali sono identificati da Tag\cite{powerpointdicom}.
+I tag sono una coppia di numeri esadecimali nella forma:
+
+(XXXX,YYYY), dove XXXX rappresenta il Group Number e YYYY rappresenta l'Element Number\cite{dicomtag}.
+
+
+Il Group Number, definisce la categoria logica all'interno del modello (paziente, studio, serie, immagine) mentre l'Element Number identifica lo specifco dato all'interno della categoria logica. 
+Solamente i tag ufficiali definiti dal comitato DICOM hanno il Group Number pari (es. 0010, 0028). I numeri dispari sono utilizzati per salvare informazioni tecniche che non esistono nello standard ufficiale e vengono spesso adoperati dai produttori dei macchinari.\\
+Ogni Group Number e Element Number sono definiti da un codice, il Value Representaton (VR), che spiega come deve essere letto e in che formato è ogni dato \cite{powerpointdicom}.
+Di seguito vengono presentati alcuni dei tag DICOM più utilizzati, estratti dallo standard DICOM ufficiale \cite{dicompart03}:
+
+\begin{itemize}
+    \item \textbf{Informazioni sul paziente}, gruppo (0010):
+    \begin{itemize}[label=-]
+        \item \texttt{PatientID} (0010,0020): identificatore del paziente
+        \item \texttt{PatientName} (0010,0010): Nome del paziente
+        \item \texttt{Issuer of Patient ID} (0010,0021): serve a specificare l'autorità, il sistema o l'ente sanitario che ha assegnato quel determinato Patient ID.
+    \end{itemize}
+    
+    \item \textbf{Informazioni sullo Studio e sulla Serie}, gruppo (0008) e (0020):
+    \begin{itemize} [label=-]
+        \item \texttt{StudyDate} (0008,0020): Date the Study started.
+        \item \texttt{StudyTime} (0008,0030): Time the Study started.
+        \item \texttt{AcquisitionDate} (0008,0022): The date the acquisition of data that resulted in this instance started.
+        \item \texttt{AcquisitionTime} (0008,0032): The time the acquisition of data that resulted in this instance started.
+        \item \texttt{ContentTime} (0008,0033): The time the image pixel data creation started. Required if image is part of a Series in which the images are temporally related. May be present otherwise
+        \item \texttt{AccessionNumber} (0008,0050): A departmental Information System generated number that identifies the Imaging Service Request.
+        \item \texttt{Modality} (0008,0060): Type of device, process or method that originally acquired or
+        produced the data used to create the Instances in this Series
+        \item \texttt{ModalitiesInStudy} (0008,0061): All of the distinct Values used for Modality (0008,0060) in the
+        Series of the Study.
+        \item \texttt{Manufacturer} (0008,0070): Manufacturer of the equipment that produced the sources.
+        \item \texttt{InstitutionName} (0008,0080): Institution or organization to which the identified individual is responsible or accountable. Required if Institution Code Sequence (0008,0082) is not present. May be present otherwise.
+        \item \texttt{StationName} (0008,1010): User defined name identifying the machine that produced the sources.
+        Required if present and consistent in the contributing SOP Instances
+        \item \texttt{StudyDescription} (0008,1030): Institution-generated description or classification of the
+        Study performed.
+        \item \texttt{ManufacturerModelName} (0008,1090): Manufacturer's model name of the equipment that produced the
+        sources. Required if present and consistent in the contributing SOP Instances
+        \item \texttt{ImageType}(0008,0008): Image identification characteristics.
+        \item \texttt{SeriesDate} (0008,0021): Date the Series started.
+        \item \texttt{SeriesTime} (0008,0031): Time the Series started.
+        \item \texttt{SeriesDescription} (0008,103E): Description of the Series.
+        \item \texttt{SOPClassUID} (0008,0016): Uniquely identifies the SOP Class.
+        \item \texttt{SOPInstanceUID} (0008,0018): Uniquely identifies the SOP Instance.
+        \item \texttt{StudyInstanceUID} (0020,000D): Unique identifier for the Study. Required if Type of Instances (0040,E020) is DICOM and the Information Model of the referenced Instance contains the Study IE.
+        \item \texttt{SeriesInstanceUID} (0020,000E): Unique identifier for the Series that is part of the Study identified in Study Instance UID (0020,000D), if present, and contains the referenced object Instance(s). Required if Type of Instances (0040,E020) is DICOM and the Information Model of the referenced Instance contains the Series IE.
+    \end{itemize}
+    \item \textbf{Informazioni sull'Acquisizione e l'Apparecchiatura}, gruppi (0018) e (0028):
+    \begin{itemize}[label=-]
+        \item \texttt{DeviceSerialNumber} (0018,1000): Manufacturer's serial number of the equipment that produced the
+        sources. Required if present and consistent in the contributing SOP Instances.
+        \item \texttt{SeriesNumber} (0018,0022): A number that identifies this Series.
+        \item \texttt{DeviceSerialNumber} (0018,1000): Manufacturer's serial number of the device.
+    \end{itemize}
+
+\end{itemize}
+
+
+\subsubsection{Defined Terms per l'attributo "Modality"}
+Nello standard DICOM, le modalità e i relativi codici sono elencati nella Parte 3: Information Object Definitions (IODs), nell'allegato Annex C (Section C.7.3.1.1.1 - Modality) \cite{dicomModa}.
+L'attributo \texttt{Modalities in Study} (0008,0061) è stato introdotto a livello di studio per elencare le modalità effettivamente utilizzate, evitando così al sistema di dover analizzare singolarmente ogni immagine dell'esame. Quindi, se uno studio contiene sia una TAC che una PET, il server scriverà in questo tag: CT/PT.
+
+
+\subsection{DICOM Message Service Element vs DICOMweb}
+Le operazioni di trasmissione e ricezione dei dati sono controllate dal DIMSE  o dal DICOMweb.
+Il DIMSE è il protocollo di comunicazione originale dello standard DICOM. Secondo \cite{dicomweb} il DIMSE "Definisce il modo in cui i sistemi DICOM comunicano su connessioni TCP/IP utilizzando un protocollo di richiesta-risposta specifico di DICOM. Ogni operazione DIMSE presuppone che entrambi gli endpoint siano Application Entities (AE) DICOM preconfigurate e reciprocamente riconosciute tramite il rispettivo nome."
+
+Il DICOMweb è stato invece sviluppato nel 2011 come evoluzione del DIMSE. Basato sul protocollo HTTP/HTTPS, DicomWeb mantiene le stesse funzionalità rispetto alla versione precedente, ma sfrutta l'architettura RESTful e formati universali come il JSON per risolve le problematiche presenti con i firewall e consentire il dialogo diretto sui browser invece di richiedere l'installazione di app dedicate per comunicare con gli altri sistemi. 
+
+Nella tabella proposta da \cite{dicomweb} sono descritti i comandi e le differenze tra DIMSE e DICOMweb:
+
+\begin{table}[htbp]
+\centering
+\caption{Confronto tra i servizi DIMSE e DICOMweb.}
+\label{tab:dimse_vs_dicomweb}
+\footnotesize % Riduce la dimensione del testo per compattare la tabella
+\setlength{\tabcolsep}{4pt} % Riduce lo spazio vuoto tra le colonne (default è 6pt)
+\begin{tabular}{ll p{3.2cm} p{4.8cm}}
+\toprule
+\textbf{DIMSE} & \textbf{DICOMweb} & \textbf{Function} & \textbf{Key Difference} \\ \hline
+\midrule
+\texttt{C-FIND} & \texttt{QIDO-RS} & Query for matching studies/series/instances. & DIMSE requires AE pre-registration; QIDO-RS requires only HTTP auth and a URL. \\ \hline
+\texttt{C-MOVE} & \texttt{WADO-RS} & Retrieve image data. & C-MOVE pushes data to a third AE; WADO-RS streams directly to the requester. \\
+\hline
+\texttt{C-GET} & \texttt{WADO-RS} & Retrieve image data directly. & C-GET requires client to act as SCP; WADO-RS requires only HTTP client capabilities. \\
+\hline
+\texttt{C-STORE} & \texttt{STOW-RS} & Store DICOM instances to a remote system. & C-STORE requires a stateful association; STOW-RS uses a stateless HTTP POST. \\
+\hline
+\texttt{C-ECHO} & HTTP OPTIONS & Connectivity verification. & DIMSE relies on protocol ping; DICOMweb uses standard HTTP mechanisms. \\
+\hline
+\texttt{N-CREATE} / \texttt{N-SET} & \texttt{UPS-RS} & Procedure step management. & UPS-RS extends DICOMweb into workflow management (MWL and MPPS over REST). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+
+\section{Health Level 7}
+Lo standard \textit{Health Level 7}, con particolare riferimento alla sua versione 2 (HL7 v2.x), rappresenta uno dei protocolli più diffusi per lo scambio di dati clinico-amministrativi tra sistemi informativi sanitari \cite{Gazzarata}. Il protocollo si basa su un'architettura (\textit{event-driven}). Quando si verifica un evento (come l'accettazione di un paziente o l'ordinazione di un esame radiologico), il sistema sorgente genera e trasmette un messaggio sincrono o asincrono di lunghezza variabile, codificato in formato ASCII.
+
+La struttura di un messaggio HL7 v2 è gerarchica e si articola in tre livelli successivi:
+\begin{itemize}
+    \item \textbf{Segmenti:} righe di testo identificate da un acronimo di tre lettere (es. \texttt{MSH} per l'intestazione, \texttt{PID} per l'anagrafica del paziente) che raggruppano logicamente le informazioni.
+    \item \textbf{Campi:} i singoli dati contenuti all'interno di un segmento, separati convenzionalmente dal carattere \textit{pipe} (\texttt{|}).
+    \item \textbf{Componenti e Sotto-componenti:} suddivisioni interne a un singolo campo per dati complessi (es. cognome e nome), separate rispettivamente da caratteri speciali come \texttt{\^{}} e \texttt{\&}.
+\end{itemize}
+
+Un esempio tipico di tracciato record HL7 v2 per l'identificazione di un paziente si presenta nella forma seguente:
+
+\begin{verbatim}
+MSH|^~\&|HIS|HOSP1|RIS|RAD1|202606121500||ADT^A08|MSG00001|P|2.4|
+PID|1||PATID12345^^^HOSP1^PI||Rossi^Mario||19800525|M|||Via Roma 10^^Genova...
+PV1|1|O|RAD^^^CLINIC1||||||||||||||||STAT^Ordinario|
+\end{verbatim}
+
+
+\section{Fast Healthcare Interoperability Resources}
+Il framework \textit{Fast Healthcare Interoperability Resources} (FHIR) rappresenta l'evoluzione più recente degli standard HL7. Sviluppato per superare ilimite delle versioni 2 e 3, FHIR introduce un'architettura moderna orientata agli oggetti, basata su risorse modulari e sul paradigma architetturale \textit{REpresentational State Transfer} (RESTful), semplificando l'integrazione tra sistemi anche in contesti distribuiti, eterogenei o basati su infrastrutture cloud \cite{Mantri2022}.
+
+Il paradigma REstful è costruito sul protocollo HTTP che permette le operazioni:
+\begin{itemize}
+    \item GET: cerca a prende la risorsa in questione.
+    \item POST: crea una nuova risorsa.
+    \item PUT: aggiorna una risorsa pre-esistente. 
+    \item DELETE: rimuove una risorsa.
+    \item OPTIONS: metodo utilizzato per la richiesta delle funzionalità o per la sicurezza.
+\end{itemize}
+
+Queste operazioni sono permesse grazie al fatto che ogni risorsa è caratterizza da un Uniform Resource Identifier (URI).
+Il nucleo fondante dello standard è il concetto di Risorsa, definita come la più piccola unità informativa atomica dotata di un significato logico autonomo (es. \textit{Patient}, \textit{Encounter}). Ciascuna risorsa è progettata seguendo la cosiddetta "regola dell'80\%": essa mappa nativamente solo gli elementi informativi condivisi dall'ottanta per cento dei sistemi sanitari globali. Gli elementi non comuni possono essere integrati mediante un sistema formale di estensioni, evitando di sovraccaricare la struttura base dello standard. Per la serializzazione e la visualizzazione delle risorse, FHIR abbandona i delimitatori testuali personalizzati a favore dei linguaggi standard \textit{XML} e \textit{JSON} \cite{FHIRMauro}. 
+
+Ad esempio, una risorsa FHIR in formato JSON per l'anagrafica di un paziente si articola come segue:
+
+\begin{verbatim}
+{
+  "resourceType": "Patient",
+  "id": "example-patient",
+  "name": [{ "family": "Rossi", "given": ["Mario"] }],
+  "gender": "male",
+  "birthDate": "1980-05-25"
+}
+\end{verbatim}
+
+
+\section{L'architettura del flusso dati: HIS/ RIS/ PACS/ VNA}
+
+Sulla base degli standard appena descritti, è possibile descrivere il tipico flusso di lavoro di un reparto radiologico, dalla prescrizione della prestazione diagnostica fino alla sua fatturazione, secondo lo schema proposto da \cite{Mantri2022} e \cite{flow}.
+
+\begin{figure}[htbp]
+    \centering
+    % Prima immagine
+    \begin{subfigure}[b]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{template tesi/LaTeX/en/Figure/workflow.png} % Sostituisci con il tuo file
+        \caption{Didascalia della prima immagine}
+        \label{fig:sub1}
+    \end{subfigure}
+    \hfill % Crea uno spazio elastico orizzontale per separare le due immagini
+    % Seconda immagine
+    \begin{subfigure}[b]{0.4\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{template tesi/LaTeX/en/Figure/flow.png} % Sostituisci con il tuo file
+        \caption{Didascalia della seconda immagine}
+        \label{fig:sub2}
+    \end{subfigure}
+% Didascalia e label generali di tutta la figura
+    \caption{Didascalia principale che descrive entrambe le immagini.}
+    \label{fig:gruppo_immagini}
+\end{figure}
+
+Il flusso di lavoro ha solitamente inizio con una richiesta medica inserita tramite l'Hospital Information System (HIS) o l'Electronic Medical Record (EMR). Le informazioni necessarie a supportare tale richiesta vengono trasmesse ai reparti di radiologia attraverso il Radiological Information System (RIS). Quest'ultimo invia a sua volta i dati alla Modality Worklist (MWL) che interfaccia il RIS con le apparecchiature diagnostiche (per esempio, la tomografia computerizzata). In questo modo, i dati dei pazienti prenotati per una certa prestazione non dovranno essere inseriti manualmente dall'operatore, evitando così errori di digitalizzazione.
+Al termine della prestazione clinica, le immagini e i metadati acquisiti vengono codificati secondo lo standard \textit{Digital Imaging and Communications in Medicine} (DICOM) e inviati al Picture Archiving and Communication System (PACS). Questo sistema si occupa di archiviare i file per un periodo di breve/medio termine (7-10 anni), rendendoli disponibili ai radiologi per la refertazione e ai clinici per la consultazione. I dati presenti nel PACS possono essere inviati a un Vendor Neutral Archive (VNA) che, a differenza del PACS, è progettato per un archiviazione a lungo termine dei file con un formato e un'interfaccia nativamente standardizzati. Pertanto, le immagini archiviate nel VNA potranno essere accessibili da qualsiasi workstation, indipendentemente dal fornitore. \cite{vna} \\
+
+
+\subsection{Hospital Information System}
+
+L'Hospital Information System, anche chiamato Hospital Management System (HMS), è una piattaforma che gestisce ogni aspetto delle operazioni ospedaliere mantenendo al centro il dato del paziente. Il sistema infatti, traccia ogni interazione del paziente con l'istituzione sanitaria, dalla prima registrazione alla dismissione e fatturazione fino alla revisione indipendente delle pratiche cliniche che lo hanno coinvolto (audit). Una funzione cardine del sistema è quella di definire l'identificativo univoco paziente (\textit{Patient ID}) poichè da quel dato dipenderanno tutti gli altri sistemi, RIS, PACS, EHR, per assegnare correttamente le prestazioni al paziente. \\
+L'HIS è cosituito da cinque elementi principali, tra questi, i componenti Hardware e Software sono indispendabili per ospitare i dati all'interno dei server e per gestirne il flusso all'interno del network. Il terzo elemento è rappresentato dai dati del paziente, che includono l'intera storia e documentazione clinica. Infine, gli ultimi due elementi sono costituiti dal personale, che ne garantisce il funzionamento quotidiano, e dai processi (o procedure), che ne definiscono le modalità di utilizzo ottimale.\\
+Ogni evento di ammissione, dimissione e trasferimento (ADT) ha origine nell'HIS e si propaga al RIS fino all'EHR, coinvolge il PACS/VNA attraverso protocolli di messaggistica che adottano principalmente lo standard HL7 v2 \cite{HIS}.
+
+\subsection{Radiology Information System}
+Il Radiology Information System (RIS) è uno strumento software progettato per supportare la gestione dei flussi di lavoro in radiologia. Le sue funzioni riguardano la gestione dei ricoveri, le dimissioni, l'anagrafica paziente, la fatturazione, in modo da coprire l’intero percorso del paziente all'interno della struttura sanitaria.
+Secondo \cite{RadiologyInformationSystem} il RIS può essere scomposto in sei moduli funzionali:
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.9\linewidth]{template tesi/LaTeX/en/Figure/ris.png}
+\end{center}
+\caption{Moduli principali del RIS}
+\label{fig:RIS}
+\end{figure}
+
+Il primo modulo riguarda la gestione delle prenotazioni e della pianificazione degli appuntamenti. In questa fase, il RIS riceve la richiesta di esame proveniente dal sistema ospedaliero (ad esempio tramite HL7 ORM o CPOE), verifica la disponibilità delle risorse e assegna un appuntamento al paziente. In questo frangente viene generato l’\textit{Accession Number}, un identificativo univoco che permette di collegare la richiesta di imaging alle immagini prodotte, al referto radiologico e agli aspetti amministrativi come la fatturazione. \\Segue il modulo di tracciamento e gestione dello stato dell’esame, che consente di monitorare l’intero ciclo di vita della procedura. Lo stato dell’esame evolve tipicamente attraverso fasi come Scheduled, Patient Arrived, In Progress, Exam Complete, Report Pending, Report Signed e Report Distributed, garantendo una visione continua dell’avanzamento del workflow. \\
+Un ruolo centrale è svolto anche dal Modality Worklist Server. Quando un dispositivo diagnostico viene attivato, lo scanner interroga il RIS tramite una query DICOM e riceve in risposta i dettagli necessari all’acquisizione, tra cui i dati anagrafici del paziente, l’Accession Number, il codice della procedura e il medico richiedente. Per poter comunicare con il macchinario corretto è necessario conoscere il nome suo Application Entity Title (AE Title). Questo campo è deciso dai tecnici durante l'installazione del macchinario per permette la sua identificazione. Il campo Application Entity Title Client (AET Client) rappresenta invece il nome del software che avvia la comunicazione per chiedere o inviare dati.
+Il protocollo di comunicazione originale che governa lo scambio di oggetti DICOM tra le apparecchiature e il RIS è il \textit{DICOM Message Service Element} (DIMSE), basato su un modello di comunicazione punto-a-punto in cui ciascun dispositivo espone un \textit{Application Entity} (AE) identificato da un titolo univoco nella rete ospedaliera. Attraverso le primitive DICOM \texttt{C-STORE}, \texttt{C-FIND} e \texttt{C-MOVE} è possibile rispettivamente inviare, interrogare e recuperare oggetti DICOM tra nodi della rete, senza necessità di accordi commerciali con i produttori degli apparecchi, poiché il protocollo è aperto e standardizzato.
+\\
+Il modulo di reporting radiologico gestisce invece la fase successiva all’acquisizione delle immagini. In questo caso il RIS supervisiona il completamento del referto, ne gestisce la validazione tramite la firma del radiologo e si occupa della sua distribuzione verso i sistemi ospedalieri, tipicamente l'HIS o l’EHR.
+\\
+Una volta completato e firmato il referto, entra in gioco il modulo di billing e revenue cycle management. Questo componente attiva il processo di fatturazione associando la procedura eseguita (CPT code) alle eventuali diagnosi (ICD-10), generando la tariffa e trasmettendo la richiesta di pagamento al sistema amministrativo dell’ospedale o direttamente al paziente, a seconda del contesto.
+\\
+Infine, il modulo di statistiche e analisi supporta la gestione operativa del reparto. Aggrega informazioni su volumi di esami, tempi di refertazione, produttività dei radiologi (RVUs), utilizzo delle apparecchiature e tassi di cancellazione, fornendo dati utili alla direzione per l’ottimizzazione delle risorse e l’identificazione di eventuali colli di bottiglia nel workflow. \cite{RadiologyInformationSystem}
+\\
+La digitalizzazione di questi processi ha contribuito in modo significativo alla riduzione dei tempi operativi e degli errori umani, migliorando la gestione degli appuntamenti e riducendo la dipendenza dalla documentazione cartacea. Questa struttura consente la condivisione controllata delle informazioni tra il personale medico all’interno della rete ospedaliera, purché il sistema sia integrato con le infrastrutture locali o cloud. \cite{PostDicomRIS}.
+\\
+I dati memorizzati nel sistema includono tipicamente l'identificativo del paziente (Patient ID o riferimento al sistema anagrafico del HIS), data e ora dell’esame, tipo di procedura richiesta, medico richiedente, stato dell’esame nelle varie fasi del workflow, Accession Number e referto radiologico. Inoltre, possono essere inseriti valori relativi al Codice Unico di Ricetta (CUR), alla provenienza (prov) e al codice associato alla provenienza della prestazione (codprov).
+È importante sottolineare che il RIS non si occupa dell’archiviazione delle immagini DICOM né della loro visualizzazione diagnostica, funzioni che appartengono tipicamente al PACS.
+Nelle architetture moderne, tuttavia, il RIS è sempre più spesso integrato direttamente nei sistemi EHR oppure sostituito da soluzioni RIS-PACS integrate, che unificano le funzionalità amministrative e cliniche riducendo la complessità dell’infrastruttura e il numero di interfacce necessarie \cite{EnterpriseImagingArchitecture}.
+
+\subsection{Picture Archiving and Communication Systems}
+
+Il \textit{Picture Archiving and Communication System} è un sistema che, all'interno di una struttura sanitaria, si occupa di ricevere dai diversi scanner il flusso continuo di immagini in formato DICOM, archiviarle e renderle disponibili ai sistemi di refertazione e visualizzazione. Le operazioni di invio delle immagini avviene tramite l'operazione C-STORE del DIMSE. \cite{EnterpriseImagingArchitecture}
+
+\begin{figure}[H]
+\begin{center}
+\includegraphics[width=0.5\linewidth]{template tesi/LaTeX/en/Figure/schenadimese.png}
+\end{center}
+\caption{Schema del workflow che utilizza di DIMSE}
+\label{fig:dimse}
+\end{figure}
+
+I campi che vengono valorizzati durante l'utilizzo del sistema sono il campo \texttt{pacs}, che rappresenta il nome del pacs interrogato e \texttt{numimages} ovvero il conteggio di quante immagini compongono una serie.
+La visione delle immagini nel sistema PACS è possibile solo tramite gli strumenti resi disponibili dal venditore del servizio, questo rende il formato delle immagini incompatibile con sistemi terzi in assenza di processi di conversione dedicata. Inoltre le immagini del PACS di un dipartimento come Radiologia saranno isolate da quello di altri come Cardiologia. I livelli di archiviazione, le politiche di conservazione e le regole sul ciclo di vita dei dati vengono gestiti autonomamente da ciascun vendor del PACS dipartimentale.
+
+\subsection{Vendor Neutral Archive}
+I dati del PACS vengono inviati al Vendor Neutral Archive per garantire un archiviazione dei dati a lungo termine in un formato normalizzato in modo da rendere i dati conformi indipendentemente dal fornitore del PACS.
+I file di imaging vengono salvati attraverso standard open source (DICOM, HL7, FHIR) per garantire l'accessibilità del dato. Per funzionare, il VNA ha bisogno dello standard DICOM per le operazioni di trasmissione e ricezione delle immagini, 
+ha bisogno del Master Patient Index (MPI) or PIX/PDQ in modo da identificare tra i vari dipartimenti l'identificativo uniico dei pazienti e una volta stabilità l'identità dei pazienti in ogni sede utilizzare il Cross-enterprise Document Sharing for Imaging (IHE XDS/XDS-I) per identificare tutta la documentazione e referti del paziente specifico. Infine, è necessario l'uso dello standard di messagistica HL7 ADT e ORM/ORU per dare il contesto clinico alle immagini.\cite{vnablog}
+I dati arrivano al VNA dall PACS tramite DICOM C-STORE or DICOMweb STOW-RS.\cite{EnterpriseImagingArchitecture}
+Il VNA consente agli operatori sanitari di migrare da un fornitore all'altro senza preoccuparsi della perdita di dati di imaging. Mentre il PACS si concentra sul miglioramento del flusso di lavoro con enfasi sull'archiviazione e il recupero, il VNA si concentra principalmente sulla fornitura di backup e archiviazione a lungo termine, anche se il fornitore cambia. 
+Il principale svantaggio di un VNA è il costo, l'investimento per il suo acquisto è ancora alto trattandosi di una tecnologia presente ancora da pochi anni. \cite{vna}
+
+
+\section{Conformità normativa, GDPR e tecniche di anonimizzazione del dato}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
